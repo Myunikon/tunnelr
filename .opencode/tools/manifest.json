@@ -1,5 +1,5 @@
 {
-  "$comment": "Pinned helper downloads for opencode-ku-network. Only downloaded with explicit user action (/network setup ...). SHA-256 verified before use.",
+  "$comment": "Pinned helper downloads for Tunnelr. Only downloaded on explicit user action (/tunnelr setup or /tunnelr on). SHA-256 verified before use.",
   "helpers": {
     "wireproxy": {
       "version": "v1.1.3",

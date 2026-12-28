@@ -1,8 +1,27 @@
 {
   "name": "tunnelr",
   "version": "1.0.0",
+  "description": "Global egress layer for OpenCode: routes 9router traffic through Cloudflare WARP or Tor and rotates the exit identity on rate limits.",
   "type": "module",
   "exports": {
     ".": "./index.js"
-  }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Myunikon/tunnelr.git",
+    "directory": "plugin/tunnelr"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "9router",
+    "warp",
+    "tor",
+    "egress"
+  ],
+  "files": [
+    "index.js",
+    "package.json"
+  ]
 }
