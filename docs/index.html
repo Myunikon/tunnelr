@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tunnelr: WARP and Tor egress for OpenCode</title>
+  <meta name="description" content="Tunnelr is a global OpenCode plugin that routes 9router traffic through Cloudflare WARP or Tor and rotates the exit identity when a provider rate-limits.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0e1114">
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="fonts/plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-row">
+      <a class="wordmark" href="#top" aria-label="Tunnelr, back to top">Tunnelr</a>
+      <nav class="site-nav" aria-label="Site">
+        <ul class="nav-list">
+          <li><a href="#route">How it works</a></li>
+          <li><a href="#commands">Commands</a></li>
+          <li><a href="#setup">Setup</a></li>
+          <li><a href="#limits">Limits</a></li>
+        </ul>
+      </nav>
+      <a class="nav-ext" href="https://github.com/Myunikon/tunnelr">GitHub</a>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <h1 id="hero-title">Keep OpenCode's traffic off your home IP.</h1>
+          <p class="lead">Tunnelr is a global OpenCode plugin. It points your local 9router's outbound proxy at Cloudflare WARP or Tor, then rotates the exit identity when a provider rate-limits you.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="#setup">Install Tunnelr</a>
+            <a class="btn btn-secondary" href="https://github.com/Myunikon/tunnelr">View source on GitHub</a>
+          </div>
+          <p class="hero-note">App-scoped. Only model traffic through 9router uses the tunnel, not your whole system.</p>
+        </div>
+
+        <figure class="route-figure" aria-labelledby="route-caption">
+          <div class="route" role="img" aria-label="OpenCode sends requests to 9router on port 20128. 9router sends outbound traffic to either WARP on 127.0.0.1:25344 or Tor on 127.0.0.1:9050. Both reach the internet.">
+            <div class="route-node">
+              <span class="route-kicker">Client</span>
+              <span class="route-name">OpenCode</span>
+              <span class="route-meta">plugin <code>tunnelr</code></span>
+            </div>
+            <span class="route-arrow" aria-hidden="true"></span>
+            <div class="route-node">
+              <span class="route-kicker">Router</span>
+              <span class="route-name">9router</span>
+              <span class="route-meta"><code>:20128</code></span>
+            </div>
+            <span class="route-arrow" aria-hidden="true"></span>
+            <div class="route-split">
+              <div class="route-node route-node-accent">
+                <span class="route-kicker">Primary</span>
+                <span class="route-name">WARP</span>
+                <span class="route-meta"><code>http://127.0.0.1:25344</code></span>
+              </div>
+              <div class="route-node">
+                <span class="route-kicker">Fallback</span>
+                <span class="route-name">Tor</span>
+                <span class="route-meta"><code>socks5h://127.0.0.1:9050</code></span>
+              </div>
+            </div>
+            <span class="route-arrow" aria-hidden="true"></span>
+            <div class="route-node route-node-end">
+              <span class="route-kicker">Egress</span>
+              <span class="route-name">Internet</span>
+              <span class="route-meta">exit IP verified first</span>
+            </div>
+          </div>
+          <figcaption id="route-caption">Tunnelr writes 9router's outbound proxy settings with <code>PATCH /api/settings</code>. WARP runs through <code>wgcf</code> and <code>wireproxy</code>. Tor runs the Expert Bundle headless.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band" id="route" aria-labelledby="route-title">
+      <div class="wrap section-grid">
+        <div class="section-rail">
+          <span class="section-num" aria-hidden="true">01</span>
+          <h2 id="route-title">How it works</h2>
+        </div>
+        <div class="section-body">
+          <p class="section-intro">Four mechanisms do the work: routing, verification, rotation, and recovery. Each one lives in a single file, <code>plugin/tunnelr/index.js</code>.</p>
+
+          <dl class="mech-list">
+            <div class="mech">
+              <dt>Routing stays with 9router</dt>
+              <dd>When a mode turns on, Tunnelr patches 9router with <code>outboundProxyEnabled</code>, <code>outboundProxyUrl</code>, and <code>outboundNoProxy</code> set to <code>localhost,127.0.0.1,::1</code>. Traffic that does not pass through 9router is never touched.</dd>
+            </div>
+            <div class="mech">
+              <dt>A mode is active only after the exit is verified</dt>
+              <dd>WARP must return <code>warp=on</code> from <code>https://1.1.1.1/cdn-cgi/trace</code> through the local proxy. Tor must return <code>IsTor:true</code> from the Tor check API. Until then, the mode is not reported as on.</dd>
+            </div>
+            <div class="mech">
+              <dt>Each rotation is a fresh identity</dt>
+              <dd>WARP rotation removes the old <code>wgcf</code> account, registers a new one, regenerates the profile, and restarts <code>wireproxy</code>. Tor rotation restarts Tor for a new circuit. A rotation that fails kills the helper it just started.</dd>
+            </div>
+            <div class="mech">
+              <dt>Dead helpers come back without a download</dt>
+              <dd>When the plugin loads, or when a request fails with a proxy-like error, Tunnelr checks whether the helper port is listening. If it is not, the helper restarts. Nothing is downloaded during recovery.</dd>
+            </div>
+          </dl>
+
+          <div class="hook">
+            <h3>What the retry hook does</h3>
+            <p>The plugin registers a <code>retry</code> hook on OpenCode sessions. What it does depends on the error it sees.</p>
+            <table class="hook-table">
+              <caption class="visually-hidden">Retry hook behavior by error type</caption>
+              <thead>
+                <tr><th scope="col">Error looks like</th><th scope="col">Hook response</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Rate limit (HTTP 429, or a message matching quota, usage limit, rate limit, limit exceeded)</th><td>Rotate the exit identity, then retry once after 4 seconds. If the same session already rotated in the last 30 seconds, stop retrying.</td></tr>
+                <tr><th scope="row">Proxy or upstream fault (502, 503, 504, ECONNREFUSED, ETIMEDOUT, socket hang up, fetch failed)</th><td>Restart a dead helper, then retry after 3 seconds. No rotation.</td></tr>
+                <tr><th scope="row">Anything else</th><td>No decision from Tunnelr. OpenCode's default policy applies.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-commands" id="commands" aria-labelledby="commands-title">
+      <div class="wrap section-grid">
+        <div class="section-rail">
+          <span class="section-num" aria-hidden="true">02</span>
+          <h2 id="commands-title">Commands</h2>
+        </div>
+        <div class="section-body">
+          <p class="section-intro">Type these in any OpenCode session. <code>/network</code> is an alias for <code>/tunnelr</code>.</p>
+          <table class="cmd-table">
+            <caption class="visually-hidden">Tunnelr commands</caption>
+            <thead>
+              <tr><th scope="col">Command</th><th scope="col">What it does</th></tr>
+            </thead>
+            <tbody>
+              <tr><td data-label="Command"><code>/tunnelr status</code></td><td data-label="What it does">Current mode, exit IP, rotations in the last hour, and whether the helper port is actually listening.</td></tr>
+              <tr><td data-label="Command"><code>/tunnelr data</code></td><td data-label="What it does">Doctor check: helpers installed, SHA-256 match, state file path, live 9router settings.</td></tr>
+              <tr><td data-label="Command"><code>/tunnelr setup warp</code></td><td data-label="What it does">Download and verify the WARP helpers (<code>wgcf</code> and <code>wireproxy</code>), then enable WARP.</td></tr>
+              <tr><td data-label="Command"><code>/tunnelr setup tor</code></td><td data-label="What it does">Download and verify the Tor Expert Bundle, then enable Tor.</td></tr>
+              <tr><td data-label="Command"><code>/tunnelr on [warp|tor]</code></td><td data-label="What it does">Turn on a mode and verify the exit IP.</td></tr>
+              <tr><td data-label="Command"><code>/tunnelr rotate</code></td><td data-label="What it does">Rotate now: a new WARP identity or a new Tor circuit.</td></tr>
+              <tr><td data-label="Command"><code>/tunnelr off</code></td><td data-label="What it does">Stop helpers and turn the 9router outbound proxy off.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="setup" aria-labelledby="setup-title">
+      <div class="wrap section-grid">
+        <div class="section-rail">
+          <span class="section-num" aria-hidden="true">03</span>
+          <h2 id="setup-title">Setup</h2>
+        </div>
+        <div class="section-body">
+          <ol class="steps">
+            <li class="step">
+              <h3>Check the requirements</h3>
+              <p>Windows, OpenCode with plugin support, and a local 9router instance. The default 9router address is <code>http://127.0.0.1:20128</code>. The plugin is Windows-only for now: it uses <code>curl.exe</code>, <code>tar.exe</code>, <code>netstat.exe</code>, and <code>taskkill</code>.</p>
+            </li>
+            <li class="step">
+              <h3>Copy the plugin into OpenCode's global plugins folder</h3>
+              <p>Run these two PowerShell commands from a clone of the repository. They create the folder and copy only the plugin's two files.</p>
+              <div class="code-block">
+                <pre role="region" aria-label="PowerShell install commands" tabindex="0"><code id="copy-install">New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\opencode\plugins\tunnelr" | Out-Null
+Copy-Item plugin\tunnelr\index.js, plugin\tunnelr\package.json "$env:USERPROFILE\.config\opencode\plugins\tunnelr\"</code></pre>
+                <button class="copy-btn" type="button" data-copy-target="copy-install">Copy install commands</button>
+              </div>
+            </li>
+            <li class="step">
+              <h3>Restart OpenCode</h3>
+              <p>The plugin loads when OpenCode starts. Once loaded, the <code>/tunnelr</code> command is available in every project, and state lives in <code>~/.config/opencode/tunnelr/</code>.</p>
+            </li>
+            <li class="step">
+              <h3>Install a helper and turn it on</h3>
+              <p>The first setup downloads pinned binaries and checks each SHA-256 against the manifest. Run it only if you approve the download.</p>
+              <div class="code-block">
+                <pre role="region" aria-label="OpenCode setup commands" tabindex="0"><code id="copy-setup">/tunnelr setup warp
+/tunnelr status</code></pre>
+                <button class="copy-btn" type="button" data-copy-target="copy-setup">Copy setup commands</button>
+              </div>
+              <p>For Tor instead, run <code>/tunnelr setup tor</code>.</p>
+            </li>
+          </ol>
+          <p class="setup-links">Helper versions and hashes: <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">.opencode/tools/manifest.json</a>.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-limits" id="limits" aria-labelledby="limits-title">
+      <div class="wrap section-grid">
+        <div class="section-rail">
+          <span class="section-num" aria-hidden="true">04</span>
+          <h2 id="limits-title">Limits</h2>
+        </div>
+        <div class="section-body">
+          <p class="section-intro">Tunnelr is built to make rate limits less frequent. It is not magic, and the code is explicit about where it stops.</p>
+          <ul class="limit-list">
+            <li><strong>IP-bound pools only.</strong> Rotation helps when a free pool is tied to the egress IP. Quotas tied to an account or API key do not change when the IP changes.</li>
+            <li><strong>A rotation can return a previous IP.</strong> Cloudflare and Tor can hand out an address you have seen before, and it still counts as a rotation.</li>
+            <li><strong>30 rotations per hour is an auto-rotate cap.</strong> Manual <code>/tunnelr rotate</code> does not check this cap.</li>
+            <li><strong>Burned IPs are a log.</strong> Previous exit IPs are recorded in <code>state.json</code> with a reason and timestamp. They are not blocked from being assigned again.</li>
+            <li><strong>Helpers are not bundled.</strong> They are downloaded from pinned URLs on <code>/tunnelr setup</code> or <code>/tunnelr on</code> and verified with SHA-256 before use. Auto-rotate and recovery never download.</li>
+            <li><strong>Windows only.</strong> There is no Linux or macOS support yet.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-row">
+      <p><span class="footer-wordmark">Tunnelr</span> by Muh. Farraz Nawwaf. Code under the <a href="https://github.com/Myunikon/tunnelr/blob/main/LICENSE">MIT License</a>.</p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/Myunikon/tunnelr">Repository</a></li>
+        <li><a href="https://github.com/Myunikon/tunnelr/blob/main/README.md">README</a></li>
+        <li><a href="https://github.com/Myunikon/tunnelr/blob/main/AGENTS.md">AGENTS.md</a></li>
+      </ul>
+    </div>
+  </footer>
+  <p class="visually-hidden" role="status" aria-live="polite" id="copy-status"></p>
+</body>
+</html>
