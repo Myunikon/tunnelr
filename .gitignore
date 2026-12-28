@@ -1,0 +1,4 @@
+# runtime state & downloaded helpers (never commit binaries or secrets)
+.opencode/network/
+.opencode/tools/bin/
+node_modules/

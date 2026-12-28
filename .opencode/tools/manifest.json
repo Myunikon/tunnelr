@@ -1,0 +1,28 @@
+{
+  "$comment": "Pinned helper downloads for opencode-ku-network. Only downloaded with explicit user action (/network setup ...). SHA-256 verified before use.",
+  "helpers": {
+    "wireproxy": {
+      "version": "v1.1.3",
+      "url": "https://github.com/octeep/wireproxy/releases/download/v1.1.3/wireproxy_windows_amd64.tar.gz",
+      "sha256": "bce041ea9fe0f8a3351301dcbe29cdf6a523bb25cf9c62f17ebb5699a8051d0f",
+      "binSha256": "b176b561fd8bf15d828fcab484cfd5b4fb941cb9f61807901ca64b955af27e1f",
+      "bin": "wireproxy.exe",
+      "archive": "tar.gz"
+    },
+    "wgcf": {
+      "version": "v2.3.1",
+      "url": "https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_windows_amd64.exe",
+      "sha256": "e222fd9443d7cb3264d825a3e86967797fc9c938507c5d93e3cc21e4aed11dcc",
+      "bin": "wgcf.exe",
+      "archive": "none"
+    },
+    "tor": {
+      "version": "16.0.4 (expert bundle)",
+      "url": "https://dist.torproject.org/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz",
+      "sha256": "a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9",
+      "binSha256": "67a4e82af0ff88e04d0cda06d185ce9f140001f182d485295f6e0442925abf43",
+      "bin": "tor/tor.exe",
+      "archive": "tar.gz"
+    }
+  }
+}
