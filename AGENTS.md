@@ -1,15 +1,15 @@
-# opencode-ku — **NetKu**
+# opencode-ku — **Tunnelr**
 
-Proyek pribadi untuk layer "unlimited" OpenCode buatan sendiri. Layer network-nya berbrand **NetKu**: command `/netku` (alias `/network`), plugin id `netku`, data dir `~/.config/opencode/netku`.
+Proyek pribadi untuk layer "unlimited" OpenCode buatan sendiri. Layer network-nya berbrand **Tunnelr**: command `/tunnelr` (alias `/network`), plugin id `tunnelr`, data dir `~/.config/opencode/tunnelr`.
 Fokus: **egress app-scoped** (hanya traffic model OpenCode→9router yang dipengaruhi),
 bukan mengubah proxy seluruh sistem.
 
-## Layer network (`netku`)
+## Layer network (`tunnelr`)
 
-Plugin terpasang **global** di `~/.config/opencode/plugins/netku/` —
+Plugin terpasang **global** di `~/.config/opencode/plugins/tunnelr/` —
 dimuat otomatis oleh OpenCode di **semua proyek/sesi** (termasuk OpenChamber yang
 menjalankan OpenCode terkelola). Data & helper bersama di
-`~/.config/opencode/netku/` (state + tools/bin + manifest), jadi
+`~/.config/opencode/tunnelr/` (state + tools/bin + manifest), jadi
 setup WARP/Tor cukup sekali untuk semua proyek. Mode:
 
 | Mode | Mekanisme | Exit proxy 9router |
@@ -26,12 +26,12 @@ Gagal-tertutup: mode dianggap aktif hanya setelah exit IP terverifikasi
 
 ### Perintah (ketik di sesi OpenCode folder ini)
 
-- `/netku status` — mode, exit IP, hitungan rotasi
-- `/netku data` — doctor: helper terpasang/belum + SHA-256 OK, state, status live 9router
-- `/netku setup warp` / `/netku setup tor` — instal helper (download pinned + verifikasi SHA-256, **butuh persetujuan eksplisit karena ada download**) lalu aktifkan
-- `/netku on [warp|tor]` — aktifkan mode
-- `/netku rotate` — rotasi identitas egress (WARP baru / circuit Tor baru)
-- `/netku off` — kembali ke `direct`
+- `/tunnelr status` — mode, exit IP, hitungan rotasi
+- `/tunnelr data` — doctor: helper terpasang/belum + SHA-256 OK, state, status live 9router
+- `/tunnelr setup warp` / `/tunnelr setup tor` — instal helper (download pinned + verifikasi SHA-256, **butuh persetujuan eksplisit karena ada download**) lalu aktifkan
+- `/tunnelr on [warp|tor]` — aktifkan mode
+- `/tunnelr rotate` — rotasi identitas egress (WARP baru / circuit Tor baru)
+- `/tunnelr off` — kembali ke `direct`
 
 ### Auto-rotate
 
@@ -41,7 +41,7 @@ Hook `retry` plugin: kalau error provider mirip rate-limit (429 / "quota" /
 - error limit terdeteksi → rotasi identitas WARP/Tor lalu retry **sekali** (`retry:true, delay:4000`)
 - dedupe per sesi: kalau sesi itu sudah me-rotasi dalam 30 detik terakhir → `retry:false` (maks 1 rotated retry per request; hook bisa dulu melihat `attempt=2` untuk `provider.free-limit` karena OpenCode sudah retry internal)
 - error non-limit & non-proxy → policy default OpenCode tidak diganggu; error proxy-ish (`502/503/504`, `ECONNREFUSED`, `fetch failed`, dll) → self-heal + retry (lihat **Self-heal** di bawah)
-- cap **30 rotasi/jam** (terpersist di `~/.config/opencode/netku/network/state.json`), IP lama dicatat sebagai *burned IPs*
+- cap **30 rotasi/jam** (terpersist di `~/.config/opencode/tunnelr/network/state.json`), IP lama dicatat sebagai *burned IPs*
 - auto-rotate **tidak** download helper; kalau helper belum ada, fail-open (retry tanpa rotasi)
 
 ### Self-heal
@@ -54,7 +54,7 @@ sesi). Plugin menanganinya tanpa perintah manual:
 - **Hook `retry`**: error proxy-ish (`502/503/504`, `ECONNREFUSED`, `ETIMEDOUT`,
   `socket hang up`, `fetch failed`, `proxy`) → cek hidup-mati helper; kalau mati →
   restart (`reason=auto-heal`) lalu `retry:true, delay:3000`.
-- **`/netku status` jujur**: tambah baris `helper: running (port N listening)` atau
+- **`/tunnelr status` jujur**: tambah baris `helper: running (port N listening)` atau
   `helper: NOT running — state is stale` — cek port listen nyata, bukan pid.
 - **Verify WARP retry 3×** (jeda 3 dtk): handshake WARP identitas baru bisa lambat,
   jadi `on warp` tidak gagal hanya karena tunnel establishment telat.
@@ -73,11 +73,11 @@ itulah sebabnya model default proyek diarah ke sana.
 ## File penting
 
 - `opencode.json` — config proyek (model default `9router/100millionseek/deepseek-v4.1-flash-free`)
-- `~/.config/opencode/plugins/netku/index.js` — plugin **global** (mode, rotate, verify, command, hook)
-- `~/.config/opencode/netku/tools/manifest.json` — pinned helper downloads (URL + SHA-256)
-- `~/.config/opencode/netku/network/state.json` — state runtime bersama (mode, rotations, burnedIps)
-- `~/.config/opencode/netku/tools/bin/` — binary helper bersama (wireproxy/wgcf/tor)
-- `plugin/netku/` — **sumber plugin di repo**; setelah edit, salin ulang ke
+- `~/.config/opencode/plugins/tunnelr/index.js` — plugin **global** (mode, rotate, verify, command, hook)
+- `~/.config/opencode/tunnelr/tools/manifest.json` — pinned helper downloads (URL + SHA-256)
+- `~/.config/opencode/tunnelr/network/state.json` — state runtime bersama (mode, rotations, burnedIps)
+- `~/.config/opencode/tunnelr/tools/bin/` — binary helper bersama (wireproxy/wgcf/tor)
+- `plugin/tunnelr/` — **sumber plugin di repo**; setelah edit, salin ulang ke
   lokasi global di atas (file yang sama: `index.js` + `package.json`)
 
 ## Cara uji coba
@@ -86,12 +86,12 @@ Helper wgcf/wireproxy/tor **sudah terpasang & terverifikasi** di proyek ini
 (`.opencode/tools/bin/`). Untuk sesi baru:
 
 1. Buka sesi OpenCode **baru** di folder ini (`C:\Users\Nitro\projects\opencode-ku`).
-2. `/netku data` → lihat status helper + state + 9router live.
-3. `/netku setup warp` (atau `/netku on warp`) → aktifkan, verifikasi `warp=on`.
-4. `/netku rotate` → pastikan exit IP berubah.
-5. `/netku off` → kembali direct (proxy 9router dimatikan).
+2. `/tunnelr data` → lihat status helper + state + 9router live.
+3. `/tunnelr setup warp` (atau `/tunnelr on warp`) → aktifkan, verifikasi `warp=on`.
+4. `/tunnelr rotate` → pastikan exit IP berubah.
+5. `/tunnelr off` → kembali direct (proxy 9router dimatikan).
 
-Helper **tidak** di-bundel di git; hanya di-download saat `/netku setup`/`on`
+Helper **tidak** di-bundel di git; hanya di-download saat `/tunnelr setup`/`on`
 dengan version pin + SHA-256 dari `manifest.json` (`binSha256` = hash binary
 sesudah extract, dipakai fast-path `ensureHelper` tanpa download ulang).
 
@@ -99,14 +99,14 @@ sesudah extract, dipakai fast-path `ensureHelper` tanpa download ulang).
 
 | Uji | Hasil |
 |-----|-------|
-| `/netku setup warp` | OK 9.2s → exit `104.28.249.187`, `warp=on` |
-| `/netku rotate` (warp) | OK → IP baru `changed=true` |
-| `/netku setup tor` | OK 35.8s (download+extract+bootstrap) → `IsTor:true`, port 9050 |
-| `/netku rotate` (tor) | OK → circuit baru `192.42.116.109 → 192.42.116.114` |
+| `/tunnelr setup warp` | OK 9.2s → exit `104.28.249.187`, `warp=on` |
+| `/tunnelr rotate` (warp) | OK → IP baru `changed=true` |
+| `/tunnelr setup tor` | OK 35.8s (download+extract+bootstrap) → `IsTor:true`, port 9050 |
+| `/tunnelr rotate` (tor) | OK → circuit baru `192.42.116.109 → 192.42.116.114` |
 | Model call via WARP/Tor (9router) | HTTP 200 |
-| `/netku off` | OK 0.3s → direct, `outboundProxyEnabled=false` |
+| `/tunnelr off` | OK 0.3s → direct, `outboundProxyEnabled=false` |
 | Auto-rotate hook (real `opencode run`, 429 `provider.free-limit`) | hook fire → rotate (`reason=limit`, `changed=true`) → retry → stop benar (`retry:false`) |
 | `opencode run` end-to-end via WARP | **exit 0, reply "OK"** (model `100millionseek/deepseek-v4.1-flash-free`, 62s) |
-| Plugin autoload OpenCode | terkonfirmasi di `opencode.log` (`loading plugin id=...netku`), tanpa error |
-| Self-heal E2E (2026-12-28) | `on warp` OK → `taskkill wireproxy` paksa → `/netku status` jujur "NOT running" → mock 502 auto-heal + mock 429 rotate → state akhir `warp=on`, `lastError` cleared, 9router `outboundProxyEnabled=true` → `http://127.0.0.1:25344`, live trace `warp=on` |
-| Promosi global (2026-12-28) | Plugin → `~/.config/opencode/plugins/netku/`, data+helper bersama → `~/.config/opencode/netku/` (state `warp` ter-migrasi, wireproxy PID waras). Mock dari folder dummy: `/netku status` OK, dummy tidak terpolusi. `opencode run` dari proyek throwaway: exit 0 reply "OK", log menunjukkan run baru memuat plugin global. Server OpenChamber live: watcher hot-reload plugin global (run `1cf6573e`, 0 error). GET `/api/settings` (auth) konfirmasi `outboundProxyEnabled=true` → `http://127.0.0.1:25344` |
+| Plugin autoload OpenCode | terkonfirmasi di `opencode.log` (`loading plugin id=...tunnelr`), tanpa error |
+| Self-heal E2E (2026-12-28) | `on warp` OK → `taskkill wireproxy` paksa → `/tunnelr status` jujur "NOT running" → mock 502 auto-heal + mock 429 rotate → state akhir `warp=on`, `lastError` cleared, 9router `outboundProxyEnabled=true` → `http://127.0.0.1:25344`, live trace `warp=on` |
+| Promosi global (2026-12-28) | Plugin → `~/.config/opencode/plugins/tunnelr/`, data+helper bersama → `~/.config/opencode/tunnelr/` (state `warp` ter-migrasi, wireproxy PID waras). Mock dari folder dummy: `/tunnelr status` OK, dummy tidak terpolusi. `opencode run` dari proyek throwaway: exit 0 reply "OK", log menunjukkan run baru memuat plugin global. Server OpenChamber live: watcher hot-reload plugin global (run `1cf6573e`, 0 error). GET `/api/settings` (auth) konfirmasi `outboundProxyEnabled=true` → `http://127.0.0.1:25344` |

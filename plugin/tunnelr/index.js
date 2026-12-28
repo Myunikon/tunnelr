@@ -1,4 +1,4 @@
-// NetKu — global "unlimited" egress layer for OpenCode: WARP primary, Tor
+// Tunnelr — global "unlimited" egress layer for OpenCode: WARP primary, Tor
 // fallback, auto-rotate on limit, self-heal on dead helpers.
 //
 // Modes: direct (default) | warp (Cloudflare WARP userspace via wireproxy+wgcf) | tor.
@@ -10,7 +10,7 @@
 // Auto-rotate: on a rate-limit-ish provider failure the retry hook rotates the WARP
 // identity (max 1 retry per request, cap 30 rotations/hour, burned IPs logged).
 // Helpers are NOT bundled; they are downloaded pinned + SHA-256 verified, and only
-// on explicit user action (/netku setup|on) — auto-rotate never downloads them.
+// on explicit user action (/tunnelr setup|on) — auto-rotate never downloads them.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -65,7 +65,7 @@ function defaultState() {
 }
 
 export default {
-  id: "netku",
+  id: "tunnelr",
   async setup(ctx) {
     // Data root: a shared global folder when the plugin lives in the global
     // OpenCode plugins dir (~/.config/opencode/plugins/); otherwise the current
@@ -74,7 +74,7 @@ export default {
     const here = path.dirname(fileURLToPath(import.meta.url)).replace(/\\/g, "/");
     const isGlobalInstall = /\/\.config\/opencode\/plugins\//.test(here);
     const root = isGlobalInstall
-      ? path.join(os.homedir(), ".config", "opencode", "netku")
+      ? path.join(os.homedir(), ".config", "opencode", "tunnelr")
       : path.join(ctx.location.directory, ".opencode");
     const netDir = path.join(root, "network");
     const binDir = path.join(root, "tools", "bin");
@@ -83,7 +83,7 @@ export default {
     await mkdir(netDir, { recursive: true });
     await mkdir(binDir, { recursive: true });
 
-    const log = (...a) => console.error("[netku]", ...a);
+    const log = (...a) => console.error("[tunnelr]", ...a);
 
     async function loadState() {
       try {
@@ -133,7 +133,7 @@ export default {
       } catch {}
       if (!allowDownload) {
         throw new Error(
-          name + " is not installed (or its hash is unverified); run /netku setup first — auto-rotate never downloads helpers without approval",
+          name + " is not installed (or its hash is unverified); run /tunnelr setup first — auto-rotate never downloads helpers without approval",
         );
       }
       // download to a temp name, verify sha256, then move into place
@@ -444,12 +444,12 @@ export default {
     // ---- status formatting ------------------------------------------------
     async function statusText(s) {
       const lines = [];
-      lines.push("**NetKu** — mode: `" + s.mode + "`");
+      lines.push("**Tunnelr** — mode: `" + s.mode + "`");
       if (s.mode !== "direct") {
         const alive = await helperAlive(s);
         lines.push("- helper: " + (alive
           ? "running (port " + expectedPort(s) + " listening)"
-          : "NOT running — state is stale; `/netku on " + s.mode + "` restarts it"));
+          : "NOT running — state is stale; `/tunnelr on " + s.mode + "` restarts it"));
       }
       lines.push("- 9router: " + s.nineRouter.baseUrl + " (outbound proxy: " + JSON.stringify(s.appliedProxy || null) + ")");
       if (s.warp.ip) lines.push("- WARP exit: `" + s.warp.ip + "` (rotated " + (s.warp.rotatedAt || "-") + ")");
@@ -466,7 +466,7 @@ export default {
     }
 
     // ---- command ----------------------------------------------------------
-    const netkuHandler = async ({ sessionID, prompt }) => {
+    const tunnelrHandler = async ({ sessionID, prompt }) => {
           const s = await loadState();
           const arg = (prompt.text || "").trim().toLowerCase();
           const [cmd, sub] = arg.split(/\s+/);
@@ -476,7 +476,7 @@ export default {
               out = await statusText(s);
             } else if (cmd === "data") {
               const h = await helpers();
-              const lines = ["**NetKu doctor**"];
+              const lines = ["**Tunnelr doctor**"];
               for (const [name, def] of Object.entries(h)) {
                 const p = path.join(binDir, def.bin);
                 let present = false, ok = false;
@@ -511,26 +511,26 @@ export default {
               const mode = sub === "tor" ? "tor" : sub === "warp" ? "warp" : (s.mode === "direct" ? "warp" : s.mode);
               const r = await applyMode(s, mode, "on");
               await saveState(s);
-              out = "NetKu ON (" + r.mode + ") → exit `" + r.ip + "`.";
+              out = "Tunnelr ON (" + r.mode + ") → exit `" + r.ip + "`.";
             } else if (cmd === "off") {
               await applyMode(s, "direct", "off");
               await saveState(s);
               out = "Network OFF → mode direct, 9router outbound proxy disabled.";
             } else {
-              out = "Unknown /netku subcommand `" + cmd + "`. Use: status | data | rotate | setup warp|tor | on [warp|tor] | off";
+              out = "Unknown /tunnelr subcommand `" + cmd + "`. Use: status | data | rotate | setup warp|tor | on [warp|tor] | off";
             }
           } catch (e) {
             s.lastError = String(e.message || e);
             try { await saveState(s); } catch {}
-            out = "**/netku " + (cmd || "status") + " failed:** " + s.lastError + "\n\n" + (await statusText(s).catch(() => ""));
+            out = "**/tunnelr " + (cmd || "status") + " failed:** " + s.lastError + "\n\n" + (await statusText(s).catch(() => ""));
           }
       await ctx.session.synthetic({ sessionID, text: out });
     };
 
     await ctx.command.transform((editor) => {
-      const desc = "NetKu — global egress layer for OpenCode (status/data/rotate/setup/on/off)";
-      editor.add({ name: "netku", description: desc, execute: netkuHandler });
-      editor.add({ name: "network", description: "Alias of /netku (NetKu egress layer)", execute: netkuHandler });
+      const desc = "Tunnelr — global egress layer for OpenCode (status/data/rotate/setup/on/off)";
+      editor.add({ name: "tunnelr", description: desc, execute: tunnelrHandler });
+      editor.add({ name: "network", description: "Alias of /tunnelr (Tunnelr egress layer)", execute: tunnelrHandler });
     });
 
     // ---- auto-rotate on provider limit -----------------------------------
