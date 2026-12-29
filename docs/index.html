@@ -66,27 +66,16 @@
 
   <main id="main">
 
-    <!-- Hero + 3D model -->
+    <!-- Hero -->
     <section class="hero" aria-labelledby="hero-h">
-      <div class="wrap hero-grid">
-        <div class="hero-copy">
-          <p class="kicker">Global OpenCode plugin · Windows</p>
-          <h1 id="hero-h">A new exit when the quota runs out.</h1>
-          <p class="lead">Tunnelr sends 9router's model traffic through Cloudflare WARP or Tor, then rotates the exit and retries once when a provider rate-limits you.</p>
-          <p class="cta-row">
-            <a class="cta cta-primary" href="#install">Install Tunnelr</a>
-            <a class="cta cta-secondary" href="https://github.com/Myunikon/tunnelr">Read the source&nbsp;→</a>
-          </p>
-        </div>
-        <div class="hero-model" id="hero-model">
-          <canvas id="hero-canvas" aria-hidden="true"></canvas>
-          <img class="hero-poster" src="assets/hero-poster.webp" alt="" aria-hidden="true">
-          <div class="model-caption">
-            <button class="mode-btn mode-btn-active" type="button" data-mode="warp" aria-pressed="true">WARP</button>
-            <button class="mode-btn" type="button" data-mode="tor" aria-pressed="false">Tor</button>
-            <span class="model-hint" aria-hidden="true">drag to orbit</span>
-          </div>
-        </div>
+      <div class="wrap hero-copy">
+        <p class="kicker">Global OpenCode plugin · Windows</p>
+        <h1 id="hero-h">A new exit when the quota runs out.</h1>
+        <p class="lead">Tunnelr sends 9router's model traffic through Cloudflare WARP or Tor, then rotates the exit and retries once when a provider rate-limits you.</p>
+        <p class="cta-row">
+          <a class="cta cta-primary" href="#install">Install Tunnelr</a>
+          <a class="cta cta-secondary" href="https://github.com/Myunikon/tunnelr">Read the source&nbsp;→</a>
+        </p>
       </div>
     </section>
 
@@ -353,7 +342,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\tunnelr"</code></
         <li><a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">Helper manifest</a></li>
         <li><a href="https://github.com/Myunikon/tunnelr/blob/main/LICENSE">MIT license</a></li>
       </ul>
-      <p class="footer-note">Tunnelr 1.0.0. Not affiliated with Cloudflare or the Tor Project. Fonts: Archivo and IBM Plex Mono, <a href="fonts/OFL-Archivo.txt">SIL OFL 1.1</a>. Site model: three.js 0.188.0, <a href="assets/vendor/three/LICENSE">MIT</a>.</p>
+      <p class="footer-note">Tunnelr 1.0.0. Not affiliated with Cloudflare or the Tor Project. Fonts: Archivo and IBM Plex Mono, <a href="fonts/OFL-Archivo.txt">SIL OFL 1.1</a>.</p>
     </div>
   </footer>
 </body>

@@ -435,6 +435,7 @@ code {
 
 .cmd-groups {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2.5rem;
 }
 
@@ -461,6 +462,7 @@ code {
 .cmd-row:first-of-type { border-top: 0; padding-top: 0; }
 
 .cmd-row dt {
+  min-width: 0;
   font-family: var(--mono);
   font-size: 0.9rem;
   font-weight: 500;
@@ -471,11 +473,13 @@ code {
 .cmd-row dt code { font-size: 1em; }
 
 .cmd-row dd {
+  min-width: 0;
   margin: 0;
   color: var(--muted);
   font-size: 0.95rem;
   line-height: 1.6;
   max-width: 56ch;
+  overflow-wrap: anywhere;
 }
 
 .cmd-note {
@@ -667,9 +671,9 @@ code {
 /* Wide layout */
 
 @media (min-width: 56rem) {
-  .lanes { grid-template-columns: 1fr 1fr; }
+  .lanes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
-  .cmd-row { grid-template-columns: minmax(11rem, 14rem) 1fr; }
+  .cmd-groups { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
 @media (min-width: 64rem) {
@@ -722,8 +726,7 @@ code {
   .wire-line { animation: none; }
 
   .cta,
-  .copy-btn,
-  .mode-btn {
+  .copy-btn {
     transition: none;
   }
 }
@@ -776,101 +779,8 @@ body::before {
   display: inline-block;
 }
 
-/* Hero grid + 3D model */
-
-.hero-grid {
-  display: grid;
-  gap: clamp(2rem, 6vw, 5rem);
-  grid-template-columns: 1fr;
-}
-
-.hero-model {
-  position: relative;
-  width: min(100%, 460px);
-  aspect-ratio: 4 / 3;
-  margin-inline: auto;
-}
-
-#hero-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  display: block;
-  border: 1px solid var(--ink);
-  background: var(--paper);
-}
-
-.hero-poster {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 1;
-  transition: opacity 0.3s ease;
-}
-
-#hero-canvas.is-live ~ .hero-poster {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.model-caption {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0.5rem;
-  padding-inline: 0.75rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.mode-btn {
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  border: 1px solid var(--ink);
-  background: var(--paper);
-  color: var(--ink);
-  padding: 0.55rem 1rem;
-  min-height: 44px;
-  min-width: 44px;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.mode-btn:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-
-.mode-btn.mode-btn-active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--paper);
-}
-
-.mode-btn:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-.mode-btn:disabled:hover {
-  background: var(--paper);
-  color: var(--ink);
-  border-color: var(--ink);
-}
-
-.mode-btn.mode-btn-active:disabled:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--paper);
-}
-
-.model-hint {
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  color: var(--muted);
+.hero-copy {
+  max-width: 46rem;
 }
 
 /* Prereq & trouble */
@@ -937,10 +847,14 @@ body::before {
   .limit-list li:nth-child(odd) { border-top: 0; padding-top: 0; }
 }
 
-/* Commands three-column, hero two-column on wide */
+/* Commands: two columns with inline rows, then three stacked columns */
 
-@media (min-width: 56rem) {
-  .cmd-groups { grid-template-columns: 1fr 1fr 1fr; }
-  .hero-grid { grid-template-columns: 1fr 1fr; }
+@media (min-width: 64rem) {
+  .cmd-row { grid-template-columns: minmax(10rem, 12rem) minmax(0, 1fr); }
+}
+
+@media (min-width: 80rem) {
+  .cmd-groups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cmd-row { grid-template-columns: minmax(0, 1fr); }
 }
 
