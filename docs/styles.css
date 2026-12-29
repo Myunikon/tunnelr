@@ -155,6 +155,7 @@ a:hover { text-decoration-thickness: 2px; }
 /* Hero */
 
 .hero {
+  position: relative;
   padding-block: clamp(3rem, 8vw, 6rem) clamp(2.5rem, 6vw, 4.5rem);
   border-bottom: 1px solid var(--line);
 }
@@ -239,7 +240,7 @@ h1 {
 
 .route-kicker {
   font-family: var(--mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--muted);
@@ -257,7 +258,7 @@ h1 {
 
 .route-meta {
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   line-height: 1.5;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -298,7 +299,7 @@ h1 {
   transform: translateY(-50%);
   white-space: nowrap;
   font-family: var(--mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--muted);
@@ -386,7 +387,7 @@ code {
 
 .lane-when {
   font-family: var(--mono);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   line-height: 1.6;
   color: var(--accent);
   margin: 0 0 1.25rem;
@@ -419,7 +420,7 @@ code {
   left: 0;
   top: 0.95rem;
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--accent);
 }
 
@@ -496,7 +497,7 @@ code {
 
 .code-label {
   font-family: var(--mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.09em;
   color: var(--muted);
@@ -568,6 +569,7 @@ code {
 /* Limits */
 
 .limits {
+  position: relative;
   background: var(--ink);
   color: var(--dark-text);
   padding-block: clamp(3rem, 7vw, 5rem);
@@ -592,6 +594,12 @@ code {
 }
 
 .limit-list li:first-child { border-top: 0; padding-top: 0; }
+
+.limit-list li .icon { color: var(--dark-accent); margin-right: 0.4rem; }
+
+.trouble-row .icon, .prereq-list .icon, .cmd-row dt .icon, .code-label .icon { color: var(--accent); margin-right: 0.4rem; }
+
+.route-kicker .icon { width: 0.85em; height: 0.85em; margin-right: 0.3rem; }
 
 .limit-list strong { color: var(--dark-text); font-weight: 700; }
 
@@ -703,3 +711,186 @@ code {
     transition: none;
   }
 }
+
+/* Texture layers · paper print theme */
+
+body {
+  position: relative;
+  z-index: 1;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg width='200' height='200' viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  opacity: 0.025;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(60rem 40rem at 50% -10%, rgba(184, 58, 34, 0.06), transparent 55%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.limits::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg width='240' height='240' viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 120q60-60 120 0T240 120t-120-60T0 120' stroke='%23cdc5b4' stroke-width='0.6' fill='none' stroke-opacity='0.25'/%3E%3C/svg%3E"), radial-gradient(50rem 30rem at 10% 90%, rgba(224, 104, 74, 0.04), transparent 60%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Icons */
+
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.icon {
+  width: 1em;
+  height: 1em;
+  color: currentColor;
+  vertical-align: -0.08em;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+/* Hero grid + 3D model */
+
+.hero-grid {
+  display: grid;
+  gap: clamp(2rem, 6vw, 5rem);
+  grid-template-columns: 1fr;
+}
+
+.hero-model {
+  position: relative;
+  width: min(100%, 460px);
+  aspect-ratio: 4 / 3;
+  margin-inline: auto;
+}
+
+#hero-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+
+.hero-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+
+#hero-canvas.is-live ~ .hero-poster {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.model-caption {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0.5rem;
+  padding-inline: 0.75rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.mode-btn {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0.55rem 1rem;
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.mode-btn:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+.mode-btn.mode-btn-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.model-hint {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* Prereq & trouble */
+
+.trouble-list {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  max-width: 68ch;
+}
+
+.trouble-row {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) 3fr;
+  gap: 1rem 1.5rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.trouble-row:first-child { border-top: 1px solid var(--ink); }
+
+.trouble-row dt {
+  font-weight: 700;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.88rem;
+}
+
+.trouble-row dd { margin: 0; color: var(--muted); font-size: 0.95rem; line-height: 1.65; }
+
+.trouble-row .icon { margin-right: 0.4rem; }
+
+/* Limits two-column on wide */
+
+@media (min-width: 56rem) {
+  .limit-list {
+    display: grid;
+    gap: 1.15rem;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .limit-list li {
+    padding: 1rem 0;
+    border-top: 1px solid var(--dark-line);
+  }
+
+  .limit-list li:nth-child(odd) { border-top: 0; padding-top: 0; }
+}
+
+/* Commands three-column, hero two-column on wide */
+
+@media (min-width: 56rem) {
+  .cmd-groups { grid-template-columns: 1fr 1fr 1fr; }
+  .hero-grid { grid-template-columns: 1fr 1fr; }
+}
+

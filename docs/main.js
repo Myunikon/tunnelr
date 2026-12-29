@@ -114,4 +114,74 @@
       handleCopy(button);
     });
   });
+
+  // ---- hero 3D model: lazy load, graceful fallback ----------------------
+  var model = document.getElementById("hero-model");
+  var canvas = document.getElementById("hero-canvas");
+
+  function canRunModel() {
+    var saveData =
+      navigator.connection && navigator.connection.saveData === true;
+    return !!canvas && !saveData;
+  }
+
+  function webglAvailable() {
+    try {
+      var test = document.createElement("canvas");
+      return !!(
+        window.WebGLRenderingContext &&
+        (test.getContext("webgl") || test.getContext("experimental-webgl"))
+      );
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function loadModel() {
+    if (loadModel.done) return;
+    loadModel.done = true;
+    if (!webglAvailable()) return; // poster stays
+
+    import("./scene.js")
+      .then(function (mod) {
+        return mod.initScene(canvas).then(function (api) {
+          canvas.classList.add("is-live");
+          var poster = model.querySelector(".hero-poster");
+          if (poster) poster.hidden = true;
+          var modeBtns = document.querySelectorAll(".mode-btn");
+          Array.prototype.forEach.call(modeBtns, function (btn) {
+            btn.addEventListener("click", function () {
+              Array.prototype.forEach.call(modeBtns, function (b) {
+                b.classList.toggle(
+                  "mode-btn-active",
+                  b === btn
+                );
+                b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+              });
+              if (api && api.highlight) api.highlight(btn.getAttribute("data-mode"));
+            });
+          });
+        });
+      })
+      .catch(function () {
+        /* poster stays, buttons do nothing */
+      });
+  }
+
+  if (canRunModel()) {
+    if ("IntersectionObserver" in window) {
+      var modelIO = new IntersectionObserver(
+        function (entries) {
+          if (entries[0].isIntersecting) {
+            modelIO.disconnect();
+            loadModel();
+          }
+        },
+        { rootMargin: "200px" }
+      );
+      modelIO.observe(model);
+    } else {
+      loadModel();
+    }
+  }
 })();
