@@ -118,6 +118,25 @@
   // ---- hero 3D model: lazy load, graceful fallback ----------------------
   var model = document.getElementById("hero-model");
   var canvas = document.getElementById("hero-canvas");
+  var modeBtns = document.querySelectorAll(".mode-btn");
+  var sceneApi = null;
+
+  function setMode(mode) {
+    Array.prototype.forEach.call(modeBtns, function (btn) {
+      var on = btn.getAttribute("data-mode") === mode;
+      btn.classList.toggle("mode-btn-active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    if (sceneApi && sceneApi.highlight) sceneApi.highlight(mode);
+  }
+
+  Array.prototype.forEach.call(modeBtns, function (btn) {
+    btn.disabled = true;
+    btn.addEventListener("click", function () {
+      if (!sceneApi) return;
+      setMode(btn.getAttribute("data-mode"));
+    });
+  });
 
   function canRunModel() {
     var saveData =
@@ -145,26 +164,19 @@
     import("./scene.js")
       .then(function (mod) {
         return mod.initScene(canvas).then(function (api) {
+          sceneApi = api;
           canvas.classList.add("is-live");
           var poster = model.querySelector(".hero-poster");
           if (poster) poster.hidden = true;
-          var modeBtns = document.querySelectorAll(".mode-btn");
           Array.prototype.forEach.call(modeBtns, function (btn) {
-            btn.addEventListener("click", function () {
-              Array.prototype.forEach.call(modeBtns, function (b) {
-                b.classList.toggle(
-                  "mode-btn-active",
-                  b === btn
-                );
-                b.setAttribute("aria-pressed", b === btn ? "true" : "false");
-              });
-              if (api && api.highlight) api.highlight(btn.getAttribute("data-mode"));
-            });
+            btn.disabled = false;
           });
+          var current = document.querySelector(".mode-btn[aria-pressed='true']");
+          setMode(current ? current.getAttribute("data-mode") : "warp");
         });
       })
       .catch(function () {
-        /* poster stays, buttons do nothing */
+        /* poster stays, buttons stay disabled */
       });
   }
 

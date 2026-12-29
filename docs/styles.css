@@ -287,6 +287,11 @@ h1 {
   width: 2px;
   min-height: 1.6rem;
   flex: 1;
+}
+
+.wire-line {
+  position: absolute;
+  inset: 0;
   background: var(--ink);
   transform-origin: top;
   animation: draw-y 0.5s ease-out 0.2s both;
@@ -457,11 +462,13 @@ code {
 
 .cmd-row dt {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   font-weight: 500;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
+
+.cmd-row dt code { font-size: 1em; }
 
 .cmd-row dd {
   margin: 0;
@@ -660,9 +667,15 @@ code {
 /* Wide layout */
 
 @media (min-width: 56rem) {
+  .lanes { grid-template-columns: 1fr 1fr; }
+
+  .cmd-row { grid-template-columns: minmax(11rem, 14rem) 1fr; }
+}
+
+@media (min-width: 64rem) {
   .route {
     display: grid;
-    grid-template-columns: 1fr 5rem 1fr 5rem 1.2fr 5rem 1fr;
+    grid-template-columns: 1fr 6.5rem 1fr 6.5rem 1.2fr 6.5rem 1fr;
     align-items: center;
   }
 
@@ -679,21 +692,23 @@ code {
     min-height: 0;
     height: 2px;
     flex: none;
+  }
+
+  .wire-line {
     transform-origin: left;
     animation-name: draw-x;
   }
 
   .wire-label {
-    top: -1.15rem;
-    left: 50%;
-    transform: translateX(-50%);
+    top: auto;
+    bottom: calc(100% + 0.4rem);
+    left: 0;
+    right: 0;
+    transform: none;
+    white-space: normal;
+    text-align: center;
+    padding: 0;
   }
-
-  .lanes { grid-template-columns: 1fr 1fr; }
-
-  .cmd-groups { grid-template-columns: 1fr 1fr; }
-
-  .cmd-row { grid-template-columns: minmax(11rem, 14rem) 1fr; }
 }
 
 @keyframes draw-x {
@@ -704,10 +719,11 @@ code {
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 
-  .wire { animation: none; }
+  .wire-line { animation: none; }
 
   .cta,
-  .copy-btn {
+  .copy-btn,
+  .mode-btn {
     transition: none;
   }
 }
@@ -834,6 +850,23 @@ body::before {
   color: var(--paper);
 }
 
+.mode-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.mode-btn:disabled:hover {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.mode-btn.mode-btn-active:disabled:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
 .model-hint {
   font-family: var(--mono);
   font-size: 0.75rem;
@@ -851,8 +884,8 @@ body::before {
 
 .trouble-row {
   display: grid;
-  grid-template-columns: minmax(12rem, 1fr) 3fr;
-  gap: 1rem 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem 1.5rem;
   padding: 1rem 0;
   border-top: 1px solid var(--line);
 }
@@ -860,15 +893,32 @@ body::before {
 .trouble-row:first-child { border-top: 1px solid var(--ink); }
 
 .trouble-row dt {
+  min-width: 0;
   font-weight: 700;
   color: var(--ink);
   font-family: var(--mono);
   font-size: 0.88rem;
 }
 
-.trouble-row dd { margin: 0; color: var(--muted); font-size: 0.95rem; line-height: 1.65; }
+.trouble-row dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.trouble-row code { overflow-wrap: anywhere; }
 
 .trouble-row .icon { margin-right: 0.4rem; }
+
+@media (min-width: 56rem) {
+  .trouble-row {
+    grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
+    gap: 1rem 1.5rem;
+  }
+}
 
 /* Limits two-column on wide */
 
