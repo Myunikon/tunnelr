@@ -1,13 +1,20 @@
 {
   "name": "tunnelr",
-  "version": "1.0.0",
-  "description": "Global egress layer for OpenCode: routes 9router traffic through Cloudflare WARP or Tor and rotates the exit identity on rate limits.",
+  "version": "1.1.0",
+  "description": "Global egress layer for OpenCode: routes 9router traffic through Cloudflare WARP or Tor and rotates the exit identity on rate limits. Ships the OpenCode plugin and a standalone CLI.",
   "type": "module",
+  "bin": {
+    "tunnelr": "./cli.js"
+  },
   "exports": {
-    ".": "./index.js"
+    ".": "./index.js",
+    "./core": "./core.js",
+    "./cli": "./cli.js"
   },
   "scripts": {
-    "test": "node --experimental-test-module-mocks test.mjs"
+    "test": "node --experimental-test-module-mocks test.mjs && node --experimental-test-module-mocks test-cli.mjs",
+    "test:plugin": "node --experimental-test-module-mocks test.mjs",
+    "test:cli": "node --experimental-test-module-mocks test-cli.mjs"
   },
   "license": "MIT",
   "repository": {
@@ -21,10 +28,13 @@
     "9router",
     "warp",
     "tor",
-    "egress"
+    "egress",
+    "cli"
   ],
   "files": [
     "index.js",
+    "core.js",
+    "cli.js",
     "package.json"
   ]
 }

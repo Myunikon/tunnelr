@@ -215,7 +215,7 @@
             </dl>
           </section>
         </div>
-        <p class="cmd-note"><code>/network</code> is an alias for <code>/tunnelr</code>.</p>
+        <p class="cmd-note"><code>/network</code> is an alias for <code>/tunnelr</code>. The same commands work outside OpenCode as <code>tunnelr status | data | setup [warp|tor] | on [warp|tor] | rotate | off</code> (see <a href="#install">Install</a>).</p>
       </div>
     </section>
 
@@ -234,7 +234,7 @@
           <pre><code id="code-install-1">git clone https://github.com/Myunikon/tunnelr.git
 cd tunnelr
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\opencode\plugins\tunnelr" | Out-Null
-Copy-Item plugin\tunnelr\index.js, plugin\tunnelr\package.json "$env:USERPROFILE\.config\opencode\plugins\tunnelr\"</code></pre>
+Copy-Item plugin\tunnelr\index.js, plugin\tunnelr\core.js, plugin\tunnelr\cli.js, plugin\tunnelr\package.json "$env:USERPROFILE\.config\opencode\plugins\tunnelr\"</code></pre>
           <p class="code-foot">Then restart OpenCode so the plugin loads.</p>
         </div>
 
@@ -246,6 +246,19 @@ Copy-Item plugin\tunnelr\index.js, plugin\tunnelr\package.json "$env:USERPROFILE
           <pre><code id="code-install-2">/tunnelr setup warp
 /tunnelr status</code></pre>
           <p class="code-foot">This downloads pinned binaries from GitHub and the Tor Project and checks each SHA-256 before use, so only run it if you approve those downloads. Use <code>/tunnelr setup tor</code> for Tor instead. State and helpers live in <code>~/.config/opencode/tunnelr/</code>, shared across projects.</p>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span class="code-label"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg>3 · Optional: the same commands from a terminal</span>
+            <button class="copy-btn" type="button" data-copy-target="code-install-3">Copy</button>
+          </div>
+          <pre><code id="code-install-3">node plugin\tunnelr\cli.js status
+node plugin\tunnelr\cli.js setup warp
+cd plugin\tunnelr
+npm link
+tunnelr status</code></pre>
+          <p class="code-foot">The standalone CLI (<code>plugin/tunnelr/cli.js</code>) uses the same data root as the global plugin, so state and helpers are shared. After <code>npm link</code> (inside <code>plugin/tunnelr</code>), <code>tunnelr status | data | setup [warp|tor] | on [warp|tor] | rotate | off</code> works from anywhere. <code>--root &lt;dir&gt;</code> or <code>TUNNELR_ROOT</code> selects another data root. Exit codes: 0 ok, 1 command failed, 2 invalid options.</p>
         </div>
         <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
       </div>
@@ -315,7 +328,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\tunnelr"</code></
       <div class="wrap">
         <p class="section-kicker">09 · Version</p>
         <h2 id="version-h">Version</h2>
-        <p class="section-intro">Tunnelr is version <code>1.0.0</code>. The main source file is <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/index.js">plugin/tunnelr/index.js</a>, with the mocked test harness in <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/test.mjs">plugin/tunnelr/test.mjs</a>. Helpers are pinned by URL and SHA-256 in <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">the manifest</a>.</p>
+        <p class="section-intro">Tunnelr is version <code>1.1.0</code>. The source lives in <a href="https://github.com/Myunikon/tunnelr/tree/main/plugin/tunnelr">plugin/tunnelr/</a>: <code>core.js</code> is the shared engine, <code>index.js</code> is the OpenCode plugin surface, and <code>cli.js</code> is the standalone <code>tunnelr</code> CLI. The mocked test harnesses are <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/test.mjs">plugin/tunnelr/test.mjs</a> and <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/test-cli.mjs">plugin/tunnelr/test-cli.mjs</a>. Helpers are pinned by URL and SHA-256 in <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">the manifest</a>.</p>
         <p class="section-intro">There is no changelog file yet. See <a href="https://github.com/Myunikon/tunnelr/commits/main/">commit history on GitHub</a> for changes.</p>
       </div>
     </section>
@@ -329,7 +342,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\tunnelr"</code></
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not move account quotas.</strong> Rate limits tied to an account or API key stay put when the exit IP changes. Only free pools tied to the egress IP benefit.</li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not promise a fresh IP.</strong> Rotation rejects the same IPv4 address or IPv6 /64 up to 4 times, then gives up. The old exit stays active, and the attempt still counts against pacing and the 30-per-hour automatic cap.</li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not block old exits forever.</strong> <code>burnedIps</code> is an active exclusion list capped at 200 entries with a 24-hour TTL. After that, Cloudflare or Tor can hand an old address out again and it will be accepted.</li>
-          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not smuggle binaries.</strong> Nothing is bundled in this repository. Helpers are downloaded only on <code>/tunnelr setup</code> or <code>/tunnelr on</code>, from <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">pinned URLs</a>, SHA-256 verified. Auto-rotate never downloads.</li>
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not smuggle binaries.</strong> Nothing is bundled in this repository. Helpers are downloaded only on <code>/tunnelr setup</code>, <code>/tunnelr on</code>, <code>tunnelr setup</code> or <code>tunnelr on</code>, from <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">pinned URLs</a>, SHA-256 verified. Auto-rotate never downloads.</li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not run everywhere.</strong> Windows only: the plugin shells out to curl, tar, netstat and taskkill, and pins Windows builds of the helpers.</li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not tunnel your whole machine.</strong> Only traffic that goes through your local 9router. The system proxy is untouched.</li>
         </ul>
@@ -346,7 +359,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\tunnelr"</code></
         <li><a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">Helper manifest</a></li>
         <li><a href="https://github.com/Myunikon/tunnelr/blob/main/LICENSE">MIT license</a></li>
       </ul>
-      <p class="footer-note">Tunnelr 1.0.0. Not affiliated with Cloudflare or the Tor Project. Fonts: Archivo and IBM Plex Mono, <a href="fonts/OFL-Archivo.txt">SIL OFL 1.1</a>.</p>
+      <p class="footer-note">Tunnelr 1.1.0. Not affiliated with Cloudflare or the Tor Project. Fonts: Archivo and IBM Plex Mono, <a href="fonts/OFL-Archivo.txt">SIL OFL 1.1</a>.</p>
     </div>
   </footer>
 </body>

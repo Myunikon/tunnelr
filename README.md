@@ -5,7 +5,7 @@
 
 An egress layer for OpenCode. It routes the traffic between OpenCode and a local [9router](https://github.com/decolua/9router) instance through Cloudflare WARP or Tor, and rotates the exit identity on demand or when a 9router provider starts returning rate-limit errors.
 
-Tunnelr is a global OpenCode plugin. It changes the outbound proxy settings of 9router, not the proxy of your whole system, so only model traffic that passes through 9router is routed through the tunnel.
+Tunnelr is a global OpenCode plugin. It changes the outbound proxy settings of 9router, not the proxy of your whole system, so only model traffic that passes through 9router is routed through the tunnel. The same engine is also shipped as a standalone `tunnelr` CLI for use outside OpenCode.
 
 ## How it works
 
@@ -25,6 +25,7 @@ OpenCode  ──►  9router :20128  ──►  WARP (http://127.0.0.1:25344)  �
 - [OpenCode](https://opencode.ai) with plugin support.
 - A local 9router instance, default `http://127.0.0.1:20128`. The password is read from `OPENCODE_KU_9ROUTER_PASSWORD`, then from the plugin state, then defaults to `123456`.
 - Internet access to the pinned helper URLs listed in [`.opencode/tools/manifest.json`](.opencode/tools/manifest.json).
+- Node.js for the standalone CLI (uses `util.parseArgs` and the built-in `fetch`; tested on Node v24.22.2).
 
 ## Install
 
@@ -32,7 +33,7 @@ OpenCode  ──►  9router :20128  ──►  WARP (http://127.0.0.1:25344)  �
 
    ```powershell
    New-Item -ItemType Directory -Force "$env:USERPROFILE\.config\opencode\plugins\tunnelr" | Out-Null
-   Copy-Item plugin\tunnelr\index.js, plugin\tunnelr\package.json "$env:USERPROFILE\.config\opencode\plugins\tunnelr\"
+   Copy-Item plugin\tunnelr\index.js, plugin\tunnelr\core.js, plugin\tunnelr\cli.js, plugin\tunnelr\package.json "$env:USERPROFILE\.config\opencode\plugins\tunnelr\"
    ```
 
 2. Restart OpenCode so the plugin is loaded.
@@ -61,6 +62,39 @@ Plugin state and helpers are shared across all projects at `~/.config/opencode/t
 
 `/network` is an alias for `/tunnelr`.
 
+## CLI
+
+The same commands work from a terminal, outside OpenCode, through `plugin/tunnelr/cli.js`. It uses the same data root as the global plugin (`~/.config/opencode/tunnelr`), so state and helpers are shared:
+
+```powershell
+node plugin\tunnelr\cli.js status
+node plugin\tunnelr\cli.js setup warp
+node plugin\tunnelr\cli.js rotate
+node plugin\tunnelr\cli.js off
+```
+
+To get a `tunnelr` command, run `npm link` inside `plugin/tunnelr/` (or install it with `npm install -g`):
+
+```powershell
+tunnelr status
+tunnelr setup tor
+tunnelr on warp
+tunnelr rotate
+tunnelr off
+```
+
+| Command | What it does |
+| --- | --- |
+| `tunnelr [status]` | Same report as `/tunnelr status`, printed as plain text |
+| `tunnelr data` | Doctor check: helpers installed and SHA-256 OK, state file path, live 9router settings |
+| `tunnelr setup [warp\|tor]` | Download and verify helpers, then enable a mode (default `warp`) |
+| `tunnelr on [warp\|tor]` | Turn on a mode and verify the exit IP |
+| `tunnelr rotate` | Rotate the exit identity now (new WARP identity or new Tor circuit) |
+| `tunnelr off` | Stop helpers and turn the 9router outbound proxy off |
+| `tunnelr help`, `tunnelr version` | Usage text or version |
+
+Exit codes: `0` on success, `1` when the command failed, `2` for invalid options. `--root <dir>` or `TUNNELR_ROOT` selects a different data root instead of `~/.config/opencode/tunnelr`. The 9router password comes from `OPENCODE_KU_9ROUTER_PASSWORD`, then the state file, then `123456`.
+
 ## Auto-rotate
 
 The plugin registers a `retry` hook on OpenCode sessions:
@@ -85,7 +119,7 @@ The plugin registers a `retry` hook on OpenCode sessions:
 
 | Path | What it is |
 | --- | --- |
-| `plugin/tunnelr/` | Plugin source: `index.js` and `package.json`. Copy both after editing. |
+| `plugin/tunnelr/` | Plugin and CLI source: `index.js` (OpenCode plugin surface), `core.js` (shared engine), `cli.js` (standalone CLI), `package.json`. Copy `index.js`, `core.js`, `cli.js` and `package.json` after editing. |
 | `.opencode/tools/manifest.json` | Pinned helper URLs, versions, and SHA-256 hashes. |
 | `docs/` | Static website served through GitHub Pages. |
 | `AGENTS.md` | Maintenance notes and test log for agents working on this repository. |
