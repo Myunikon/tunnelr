@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="tunnelr-title">
+  <title id="tunnelr-title">Tunnelr</title>
+  <rect width="256" height="256" rx="56" fill="#171512"/>
+  <g transform="translate(27.38 29.72) scale(0.78)">
+    <path fill="#F2EEE4" d="M28 62H168V118H128V222H72V118H28Z"/>
+    <path fill="#E0684A" d="M168 30L230 92L168 154Z"/>
+  </g>
+</svg>

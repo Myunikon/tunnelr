@@ -1,4 +1,7 @@
-# Tunnelr
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/tunnelr-horizontal-reversed.svg">
+  <img alt="Tunnelr" src="docs/assets/brand/tunnelr-horizontal.svg" width="360">
+</picture>
 
 An egress layer for OpenCode. It routes the traffic between OpenCode and a local [9router](https://github.com/decolua/9router) instance through Cloudflare WARP or Tor, and rotates the exit identity on demand or when a 9router provider starts returning rate-limit errors.
 
