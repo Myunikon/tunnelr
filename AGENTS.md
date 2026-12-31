@@ -24,7 +24,8 @@ Routing is applied through `PATCH /api/settings` on 9router (`outboundProxyEnabl
 - 9router: login with the password from `OPENCODE_KU_9ROUTER_PASSWORD`, then `state.nineRouter.password`, then `123456`. Cookie parsed manually from `set-cookie`.
 - WARP: each start removes the old `wgcf` files, registers a fresh account, generates the profile, writes `wireproxy.conf` with IPv4 DNS only, runs a config test, frees ports 25344/25345 from orphaned listeners, and spawns wireproxy detached.
 - Tor: writes `torrc` (SocksPort 9050, DataDirectory, log file) and spawns `tor.exe -f torrc` detached.
-- `rotateWarp` / `rotateTor`: verify, record the rotation, and on failure kill the helper it just started. Only a changed IP is pushed to `burnedIps`.
+- `rotateWarp` / `rotateTor`: attempt up to `MAX_ROTATE_ATTEMPTS` (4) rotations. Each candidate must verify and pass `freshExitProblem`: the same IPv4 address, the same IPv6 /64 as `before`, or an entry still in `burnedIps` is rejected. The previous exit is marked in `burnedIps` before the attempts (skipped for the heal reasons `auto-heal` / `autoload-heal`, where the same IP is accepted and nothing is burned). A successful rotation records `attempts` and `changed`; on failure the helper just started is killed and the old exit stays active.
+- Pure helpers exported for tests: `ipBucket`, `sameExit`, `pruneBurnedIps`, `markBurnedIps`, `isBurnedIp`, `rotationPacing`, `formatWait`. `plugin/tunnelr/test.mjs` runs against the real plugin with `node:child_process` mocked (`npm test` inside `plugin/tunnelr/`, or `node --experimental-test-module-mocks plugin/tunnelr/test.mjs` from the repo root).
 - `applyMode` / `rotate`: after a successful rotate, patch 9router to use the proxy URL for the mode.
 - `portOpen` / `helperAlive`: liveness is decided by the listening port, not the stored pid.
 - Commands: `status`, `data`, `rotate`, `setup`, `on`, `off`. `/tunnelr` and `/network` share one handler.
@@ -34,11 +35,13 @@ Routing is applied through `PATCH /api/settings` on 9router (`outboundProxyEnabl
 
 - Limit-like errors: HTTP 429 or a message matching `rate limit`, `too many requests`, `quota`, `usage limit`, `limit exceeded`, `insufficient quota/credit`. The hook rotates and sets `retry:true, delay:4000`.
 - Dedupe: one rotated retry per session per 30 seconds. A second limit error inside the window gets `retry:false`.
-- The 30 rotations per hour cap is only checked in the auto-rotate path. Manual `/tunnelr rotate` does not check it.
+- Adaptive pacing (`rotationPacing`, `ROTATION_PACING`): minimum gap since the last rotation by rotations in the trailing hour: 30 s at 3+, 1 min at 6+, 2 min at 12+, 5 min at 20+, 10 min at 30+, plus the hard ceiling of `HOURLY_ROTATION_CAP` (30) rotations/hour. Manual `/tunnelr rotate`, `/tunnelr setup` and `/tunnelr on` are not checked against pacing or the cap.
+- When paced in the hook: no rotation. If the remaining wait is at most `MAX_PACED_RETRY_MS` (5 min), `retry:true, delay:<wait>` and the session's dedupe slot is pushed to the end of the wait. If longer, `retry:false`. `lastError` records `rotation paced: <reason>; next rotation in <wait>`.
+- `burnedIps` is an active exclusion list, not just a log: `pruneBurnedIps` drops entries older than `BURNED_TTL_MS` (24 h) or with an invalid date, dedupes by exit bucket (IPv4 exact, IPv6 /64) keeping the newest, sorts oldest to newest and keeps the last `BURNED_IP_CAP` (200). It is pruned on load, save and every check.
 - Proxy-like errors (502, 503, 504, ECONNREFUSED, ECONNRESET, ETIMEDOUT, socket hang up, fetch failed, or a message containing `proxy`): restart a dead helper first, then `retry:true, delay:3000` without rotating.
 - Other errors: hook returns without setting a decision, so OpenCode's default policy applies.
 - Auto-rotate and self-heal never download helpers (`allowDownload=false`). If a helper is missing, the hook still lets one retry through.
-- `burnedIps` is a log of previous exit IPs, not a blocklist. The same IP can come back.
+- `/tunnelr status` reports rotations last hour, pacing state (`ready` or `wait <time> (<reason>)`) and the active burned IP count.
 - Startup self-heal: if the saved mode is not `direct` and the helper port is not listening, the plugin restarts the helper with reason `autoload-heal`.
 - Hook debug lines go to `~/.config/opencode/tunnelr/network/hook-debug.log` and the plugin logs under `[tunnelr]` to stderr.
 
@@ -71,6 +74,7 @@ Recorded on the author's machine against 9router in 2026-12.
 | Plugin autoload in OpenCode | `loading plugin id=...tunnelr` in opencode.log, no errors |
 | Self-heal: kill wireproxy, then proxy error | status reports helper not running; hook restarts helper, retries; state returns to `warp=on` and `lastError` cleared |
 | Global install | plugin and state under `~/.config/opencode/`; OpenChamber hot-reloads the plugin with 0 errors |
+| Plugin test harness (`plugin/tunnelr/test.mjs`, mocked `node:child_process`, Node v24.22.2) | 16 tests, 16 pass, 0 fail (exit 0) — IP /64 bucketing, burned list TTL/cap, pacing ladder and ceiling, WARP same-IP/same-/64 rejection and 4-attempt give-up, Tor same-exit rejection, hook pacing/dedupe/auto-heal/fail-open, manual rotate bypass, status output |
 
 ## Honest limit
 

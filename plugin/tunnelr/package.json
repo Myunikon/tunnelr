@@ -6,6 +6,9 @@
   "exports": {
     ".": "./index.js"
   },
+  "scripts": {
+    "test": "node --experimental-test-module-mocks test.mjs"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",

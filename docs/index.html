@@ -163,10 +163,10 @@
             <p class="lane-when">HTTP 429, or a message matching rate limit, quota, usage limit, limit exceeded.</p>
             <ol class="lane-steps">
               <li><strong>Direct mode?</strong> Retry once after 3 s. No exit to rotate.</li>
-              <li><strong>Under the cap</strong> (fewer than 30 rotations this hour): rotate the exit identity, then retry once after 4 s.</li>
-              <li><strong>Cap reached:</strong> no rotation, retry once after 15 s.</li>
+              <li><strong>Pacing allows it:</strong> rotate the exit identity, verify the new exit differs, then retry once after 4 s. The old IPv4 address or IPv6 /64 and anything still in the burned list are rejected; up to 4 candidates are tried.</li>
+              <li><strong>Paced:</strong> no rotation. The minimum gap grows with rotations in the last hour: 30 s at 3, 1 min at 6, 2 min at 12, 5 min at 20, 10 min at 30, with a hard cap of 30 per hour. If the remaining wait is 5 minutes or less, retry once after that wait; if longer, stop retrying.</li>
               <li><strong>Same session rotated in the last 30 s:</strong> stop retrying. One rotated retry per request.</li>
-              <li><strong>Rotation itself fails:</strong> the request still gets one retry, after 3 s, on the old exit.</li>
+              <li><strong>Rotation itself fails</strong> (for example, 4 rejected exits): the last helper is stopped, the old exit stays in state, and the request still gets one retry after 3 s.</li>
             </ol>
           </section>
           <section class="lane" aria-labelledby="lane-proxy-h">
@@ -192,7 +192,7 @@
           <section class="cmd-group" aria-labelledby="cmd-check-h">
             <h3 id="cmd-check-h">Check</h3>
             <dl class="cmd-list">
-              <div class="cmd-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg><code>/tunnelr status</code></dt><dd>Current mode, exit IP, rotations in the last hour, and whether the helper port is actually listening.</dd></div>
+              <div class="cmd-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg><code>/tunnelr status</code></dt><dd>Current mode, exit IP, rotations in the last hour, pacing state, active burned IPs, and whether the helper port is actually listening.</dd></div>
               <div class="cmd-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-terminal"/></svg><code>/tunnelr data</code></dt><dd>Doctor check: helper files present, SHA-256 verified, state file path, live 9router settings.</dd></div>
             </dl>
           </section>
@@ -208,7 +208,7 @@
           <section class="cmd-group" aria-labelledby="cmd-control-h">
             <h3 id="cmd-control-h">Control</h3>
             <dl class="cmd-list">
-              <div class="cmd-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg><code>/tunnelr rotate</code></dt><dd>Rotate now: a fresh wgcf identity, or a new Tor circuit. Manual rotation is not checked against the hourly cap.</dd></div>
+              <div class="cmd-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg><code>/tunnelr rotate</code></dt><dd>Rotate now: a fresh wgcf identity, or a new Tor circuit. Manual rotation is not checked against pacing or the hourly cap.</dd></div>
             </dl>
           </section>
         </div>
@@ -263,9 +263,10 @@ Copy-Item plugin\tunnelr\index.js, plugin\tunnelr\package.json "$env:USERPROFILE
 - 9router: http://127.0.0.1:20128 (outbound proxy: "http://127.0.0.1:25344")
 - WARP exit: `104.28.249.187` (rotated 2026-12-28T14:22:03.000Z)
 - rotations last hour: 2 / 30
-- burned IPs logged: 2
+- pacing: ready
+- burned IPs active: 2 / 200 (TTL 24h)
 - 9router outboundProxyEnabled: true url: http://127.0.0.1:25344</code></pre>
-          <p class="code-foot">A mode is only reported active after the exit IP is verified through the tunnel. <code>burnedIps</code> is a log of rotated-away IPs, not a blocklist.</p>
+          <p class="code-foot">A mode is only reported active after the exit IP is verified through the tunnel. <code>burnedIps</code> is an active exclusion list: an exit in it is rejected for 24 hours, newest 200 kept.</p>
         </div>
       </div>
     </section>
@@ -282,7 +283,7 @@ Copy-Item plugin\tunnelr\index.js, plugin\tunnelr\package.json "$env:USERPROFILE
           <div class="trouble-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-globe"/></svg>9router unreachable</dt><dd><code>/tunnelr status</code> ends with <code>9router unreachable</code>. Check that 9router is running at the URL in the report, and that the password env var <code>OPENCODE_KU_9ROUTER_PASSWORD</code> matches.</dd></div>
           <div class="trouble-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-clock"/></svg>Tor setup is slow</dt><dd>The Tor expert bundle is downloaded on first setup and bootstrap takes tens of seconds. Observed here: about 36 s for download, extract and bootstrap. Later rotations are fast.</dd></div>
           <div class="trouble-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-lock"/></svg>SHA mismatch</dt><dd><code>/tunnelr data</code> reports <code>installed, SHA MISMATCH</code>. The helper binary does not match the pinned hash in <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">the manifest</a>. Delete <code>~/.config/opencode/tunnelr/tools</code> and re-run setup to re-download and verify.</dd></div>
-          <div class="trouble-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg>Rotation cap reached</dt><dd>Status reports <code>rotation cap reached (30/hour)</code> in <code>lastError</code>. The hook still retries, after 15 s, but without rotating. Manual <code>/tunnelr rotate</code> is not capped.</dd></div>
+          <div class="trouble-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg>Rotation paced</dt><dd>Status shows <code>pacing: wait …</code> and <code>lastError</code> reports <code>rotation paced: …; next rotation in …</code>. The hook does not rotate: it retries once after the remaining wait when that wait is 5 minutes or less, otherwise it stops retrying. Manual <code>/tunnelr rotate</code> is not paced or capped.</dd></div>
         </dl>
       </div>
     </section>
@@ -311,7 +312,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\tunnelr"</code></
       <div class="wrap">
         <p class="section-kicker">09 · Version</p>
         <h2 id="version-h">Version</h2>
-        <p class="section-intro">Tunnelr is version <code>1.0.0</code>. The main source file is <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/index.js">plugin/tunnelr/index.js</a>, 625 lines. Helpers are pinned by URL and SHA-256 in <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">the manifest</a>.</p>
+        <p class="section-intro">Tunnelr is version <code>1.0.0</code>. The main source file is <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/index.js">plugin/tunnelr/index.js</a>, with the mocked test harness in <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/test.mjs">plugin/tunnelr/test.mjs</a>. Helpers are pinned by URL and SHA-256 in <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">the manifest</a>.</p>
         <p class="section-intro">There is no changelog file yet. See <a href="https://github.com/Myunikon/tunnelr/commits/main/">commit history on GitHub</a> for changes.</p>
       </div>
     </section>
@@ -323,8 +324,8 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\tunnelr"</code></
         <h2 id="limits-h">What it will not do</h2>
         <ul class="limit-list">
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not move account quotas.</strong> Rate limits tied to an account or API key stay put when the exit IP changes. Only free pools tied to the egress IP benefit.</li>
-          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not promise a fresh IP.</strong> Rotation can hand out an exit you already used, and it still counts against the 30-per-hour automatic cap.</li>
-          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not block old exits.</strong> <code>burnedIps</code> in the state file is a log with timestamps and reasons. Cloudflare or Tor can hand the same address out again, and the plugin does not stop it.</li>
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not promise a fresh IP.</strong> Rotation rejects the same IPv4 address or IPv6 /64 up to 4 times, then gives up. The old exit stays active, and the attempt still counts against pacing and the 30-per-hour automatic cap.</li>
+          <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not block old exits forever.</strong> <code>burnedIps</code> is an active exclusion list capped at 200 entries with a 24-hour TTL. After that, Cloudflare or Tor can hand an old address out again and it will be accepted.</li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not smuggle binaries.</strong> Nothing is bundled in this repository. Helpers are downloaded only on <code>/tunnelr setup</code> or <code>/tunnelr on</code>, from <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">pinned URLs</a>, SHA-256 verified. Auto-rotate never downloads.</li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not run everywhere.</strong> Windows only: the plugin shells out to curl, tar, netstat and taskkill, and pins Windows builds of the helpers.</li>
           <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cross"/></svg><strong>It will not tunnel your whole machine.</strong> Only traffic that goes through your local 9router. The system proxy is untouched.</li>

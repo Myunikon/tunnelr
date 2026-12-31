@@ -8,7 +8,9 @@
 // is verified through the local proxy.
 //
 // Auto-rotate: on a rate-limit-ish provider failure the retry hook rotates the WARP
-// identity (max 1 retry per request, cap 30 rotations/hour, burned IPs logged).
+// identity (max 1 retry per request, adaptive pacing with a 30 rotations/hour
+// ceiling). Every rotation must verify a fresh exit IP; the previous exit is kept
+// in an active burned list (24h TTL, 200 entries) and rejected if handed back.
 // Helpers are NOT bundled; they are downloaded pinned + SHA-256 verified, and only
 // on explicit user action (/tunnelr setup|on) — auto-rotate never downloads them.
 
@@ -22,7 +24,23 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 
 const HOURLY_ROTATION_CAP = 30;
+const ROTATION_WINDOW_MS = 60 * 60 * 1000;
+const MAX_ROTATE_ATTEMPTS = 4;
+const BURNED_TTL_MS = 24 * 60 * 60 * 1000;
+const BURNED_IP_CAP = 200;
+const MAX_PACED_RETRY_MS = 5 * 60 * 1000;
 const LIMIT_RE = /(rate.?limit|too many requests|quota|usage limit|limit exceeded|insufficient.*(quota|credit)|429)/i;
+// Adaptive auto-rotate pacing: minimum gap since the last rotation, based on how
+// many rotations happened in the trailing hour. The 30/hour ceiling is still the
+// hard limit; below it the gap grows gradually instead of a single flat cap.
+const ROTATION_PACING = [
+  { at: 30, gapMs: 10 * 60 * 1000 },
+  { at: 20, gapMs: 5 * 60 * 1000 },
+  { at: 12, gapMs: 2 * 60 * 1000 },
+  { at: 6, gapMs: 60 * 1000 },
+  { at: 3, gapMs: 30 * 1000 },
+];
+const HEAL_REASONS = new Set(["auto-heal", "autoload-heal"]);
 
 const DEFAULT_HELPERS = {
   wireproxy: {
@@ -64,6 +82,120 @@ function defaultState() {
   };
 }
 
+// ---- exit identity helpers (pure, exported for tests) -------------------
+function expandIPv6(input) {
+  let ip = String(input || "").toLowerCase().replace(/^\[|\]$/g, "");
+  const zone = ip.indexOf("%");
+  if (zone !== -1) ip = ip.slice(0, zone);
+  const embedded = ip.match(/^(.*:)(\d+\.\d+\.\d+\.\d+)$/);
+  if (embedded) {
+    const o = embedded[2].split(".").map(Number);
+    if (o.length !== 4 || o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    ip = embedded[1] + ((o[0] << 8) | o[1]).toString(16) + ":" + ((o[2] << 8) | o[3]).toString(16);
+  }
+  const halves = ip.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  if (halves.length === 1 ? head.length !== 8 : head.length + tail.length > 8) return null;
+  const groups = halves.length === 2
+    ? [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail]
+    : head;
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return groups.map((g) => g.padStart(4, "0"));
+}
+
+// Exit identity key: IPv4 is exact, IPv6 is grouped by /64 because Cloudflare
+// WARP and Tor can hand out a different address inside the same routed prefix.
+export function ipBucket(ip) {
+  const raw = String(ip || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!raw) return "";
+  if (net.isIPv4(raw)) return "v4:" + raw;
+  if (net.isIPv6(raw)) {
+    const g = expandIPv6(raw);
+    if (!g) return "raw:" + raw;
+    if (g.slice(0, 5).every((x) => x === "0000") && g[5] === "ffff") {
+      const hi = parseInt(g[6], 16), lo = parseInt(g[7], 16);
+      return "v4:" + [hi >> 8, hi & 255, lo >> 8, lo & 255].join(".");
+    }
+    return "v6:" + g.slice(0, 4).join(":") + "::/64";
+  }
+  return "raw:" + raw;
+}
+
+export function sameExit(a, b) {
+  const ka = ipBucket(a);
+  return !!ka && ka === ipBucket(b);
+}
+
+export function pruneBurnedIps(burnedIps, now = Date.now()) {
+  const byKey = new Map();
+  for (const entry of Array.isArray(burnedIps) ? burnedIps : []) {
+    if (!entry || !entry.ip) continue;
+    const at = Date.parse(entry.at);
+    if (!Number.isFinite(at) || now - at > BURNED_TTL_MS) continue;
+    const key = ipBucket(entry.ip);
+    const prev = byKey.get(key);
+    if (!prev || prev.at < at) byKey.set(key, { ip: String(entry.ip), at, reason: entry.reason || "" });
+  }
+  return [...byKey.values()]
+    .sort((a, b) => a.at - b.at)
+    .slice(-BURNED_IP_CAP)
+    .map((e) => ({ ip: e.ip, at: new Date(e.at).toISOString(), reason: e.reason }));
+}
+
+export function markBurnedIps(burnedIps, ip, reason = "", now = Date.now()) {
+  const active = pruneBurnedIps(burnedIps, now);
+  if (!ip) return active;
+  const key = ipBucket(ip);
+  const rest = active.filter((e) => ipBucket(e.ip) !== key);
+  rest.push({ ip: String(ip), at: new Date(now).toISOString(), reason: reason || "" });
+  return rest.slice(-BURNED_IP_CAP);
+}
+
+export function isBurnedIp(ip, burnedIps, now = Date.now()) {
+  const key = ipBucket(ip);
+  if (!key) return false;
+  return pruneBurnedIps(burnedIps, now).some((e) => ipBucket(e.ip) === key);
+}
+
+export function rotationPacing(rotations, now = Date.now()) {
+  const hourAgo = now - ROTATION_WINDOW_MS;
+  const recent = (Array.isArray(rotations) ? rotations : [])
+    .map((r) => ({ t: Date.parse(r && r.at) }))
+    .filter((r) => Number.isFinite(r.t) && r.t > hourAgo && r.t <= now + 60_000)
+    .sort((a, b) => a.t - b.t);
+  const countLastHour = recent.length;
+  const lastAt = countLastHour ? recent[countLastHour - 1].t : 0;
+  const step = ROTATION_PACING.find((p) => countLastHour >= p.at) || null;
+  const gapMs = step ? step.gapMs : 0;
+  let waitMs = gapMs && lastAt ? Math.max(0, lastAt + gapMs - now) : 0;
+  let reason = gapMs ? "cooldown after " + countLastHour + " rotations/hour" : null;
+  if (countLastHour >= HOURLY_ROTATION_CAP) {
+    const capWait = Math.max(0, recent[0].t + ROTATION_WINDOW_MS - now);
+    if (capWait >= waitMs) {
+      waitMs = capWait;
+      reason = "hourly cap " + HOURLY_ROTATION_CAP + "/hour";
+    }
+  }
+  return {
+    allowed: waitMs === 0,
+    waitMs,
+    countLastHour,
+    gapMs,
+    lastAt: lastAt || null,
+    reason: waitMs > 0 ? reason : null,
+  };
+}
+
+export function formatWait(ms) {
+  const sec = Math.max(1, Math.ceil(ms / 1000));
+  if (sec < 60) return sec + "s";
+  const min = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return min + "m" + (rem ? " " + rem + "s" : "");
+}
+
 export default {
   id: "tunnelr",
   async setup(ctx) {
@@ -88,12 +220,17 @@ export default {
     async function loadState() {
       try {
         const raw = await readFile(statePath, "utf8");
-        return { ...defaultState(), ...JSON.parse(raw) };
+        const s = { ...defaultState(), ...JSON.parse(raw) };
+        s.burnedIps = pruneBurnedIps(s.burnedIps);
+        if (!Array.isArray(s.rotations)) s.rotations = [];
+        return s;
       } catch {
         return defaultState();
       }
     }
     async function saveState(s) {
+      s.burnedIps = pruneBurnedIps(s.burnedIps);
+      if (Array.isArray(s.rotations) && s.rotations.length > 500) s.rotations = s.rotations.slice(-500);
       const tmp = statePath + ".tmp";
       await writeFile(tmp, JSON.stringify(s, null, 2), "utf8");
       await rename(tmp, statePath); // atomic swap: readers never see a half-written state
@@ -303,20 +440,52 @@ export default {
       const ok = !!ip && warp !== "off" && warp !== undefined;
       return { ok, warp, ip, raw: (r.stdout || "").slice(0, 400) };
     }
+    // A candidate exit is rejected when it is the same IP (IPv4) or the same /64
+    // (IPv6) as the exit we are rotating away from, or is still in the burned list.
+    function freshExitProblem(ip, before, burnedIps, now = Date.now()) {
+      if (!ip) return "no exit IP reported";
+      if (before && sameExit(before, ip)) {
+        return "same exit " + (String(ip).includes(":") ? "/64" : "IP") + " as before (" + ip + ")";
+      }
+      if (isBurnedIp(ip, burnedIps, now)) return "exit " + ip + " is still in the burned list";
+      return null;
+    }
     async function rotateWarp(s, reason, allowDownload = true) {
       const before = s.warp.ip;
+      const healing = HEAL_REASONS.has(reason);
+      s.burnedIps = healing || !before
+        ? pruneBurnedIps(s.burnedIps)
+        : markBurnedIps(s.burnedIps, before, reason);
+      let lastProblem = "";
       try {
-        await startWireproxy(s, allowDownload);
-        const v = await verifyWarp(s);
-        if (!v.ok) throw new Error("warp verify failed: " + (v.error || JSON.stringify(v)));
-        // same exit IP is possible (Cloudflare reuses addresses); rotation still counts
-        if (before && v.ip !== before) s.burnedIps.push({ ip: before, at: new Date().toISOString(), reason });
-        s.warp.ip = v.ip;
-        s.warp.rotatedAt = new Date().toISOString();
-        s.lastVerify = { mode: "warp", ...v, at: new Date().toISOString() };
-        s.rotations.push({ at: new Date().toISOString(), from: before, to: v.ip, reason, mode: "warp", changed: v.ip !== before });
-        s.lastError = null; // success clears any previous failure
-        return v;
+        for (let attempt = 1; attempt <= MAX_ROTATE_ATTEMPTS; attempt++) {
+          await startWireproxy(s, allowDownload);
+          const v = await verifyWarp(s);
+          if (!v.ok) {
+            lastProblem = "warp verify failed: " + (v.error || JSON.stringify(v));
+            continue;
+          }
+          const problem = healing ? null : freshExitProblem(v.ip, before, s.burnedIps);
+          if (problem) {
+            lastProblem = problem;
+            continue;
+          }
+          s.warp.ip = v.ip;
+          s.warp.rotatedAt = new Date().toISOString();
+          s.lastVerify = { mode: "warp", ...v, at: new Date().toISOString() };
+          s.rotations.push({
+            at: new Date().toISOString(),
+            from: before,
+            to: v.ip,
+            reason,
+            mode: "warp",
+            changed: !before || !sameExit(before, v.ip),
+            attempts: attempt,
+          });
+          s.lastError = null; // success clears any previous failure
+          return { ...v, attempts: attempt };
+        }
+        throw new Error("warp rotation gave up after " + MAX_ROTATE_ATTEMPTS + " attempts: " + (lastProblem || "no verified exit"));
       } catch (e) {
         stopTracked(s, "warp"); // no orphaned wireproxy when a rotation fails
         s.lastError = String(e.message || e);
@@ -360,17 +529,40 @@ export default {
     }
     async function rotateTor(s, reason, allowDownload = true) {
       const before = s.tor.ip;
+      const healing = HEAL_REASONS.has(reason);
+      s.burnedIps = healing || !before
+        ? pruneBurnedIps(s.burnedIps)
+        : markBurnedIps(s.burnedIps, before, reason);
+      let lastProblem = "";
       try {
-        await startTor(s, allowDownload);
-        const v = await verifyTor(s);
-        if (!v.ok) throw new Error("tor verify failed: " + (v.error || JSON.stringify(v)));
-        if (before && v.ip !== before) s.burnedIps.push({ ip: before, at: new Date().toISOString(), reason });
-        s.tor.ip = v.ip;
-        s.tor.rotatedAt = new Date().toISOString();
-        s.lastVerify = { mode: "tor", ...v, at: new Date().toISOString() };
-        s.rotations.push({ at: new Date().toISOString(), from: before, to: v.ip, reason, mode: "tor", changed: v.ip !== before });
-        s.lastError = null; // success clears any previous failure
-        return v;
+        for (let attempt = 1; attempt <= MAX_ROTATE_ATTEMPTS; attempt++) {
+          await startTor(s, allowDownload);
+          const v = await verifyTor(s);
+          if (!v.ok) {
+            lastProblem = "tor verify failed: " + (v.error || JSON.stringify(v));
+            continue;
+          }
+          const problem = healing ? null : freshExitProblem(v.ip, before, s.burnedIps);
+          if (problem) {
+            lastProblem = problem;
+            continue;
+          }
+          s.tor.ip = v.ip;
+          s.tor.rotatedAt = new Date().toISOString();
+          s.lastVerify = { mode: "tor", ...v, at: new Date().toISOString() };
+          s.rotations.push({
+            at: new Date().toISOString(),
+            from: before,
+            to: v.ip,
+            reason,
+            mode: "tor",
+            changed: !before || !sameExit(before, v.ip),
+            attempts: attempt,
+          });
+          s.lastError = null; // success clears any previous failure
+          return { ...v, attempts: attempt };
+        }
+        throw new Error("tor rotation gave up after " + MAX_ROTATE_ATTEMPTS + " attempts: " + (lastProblem || "no verified exit"));
       } catch (e) {
         stopTracked(s, "tor"); // no orphaned tor when a rotation fails
         s.lastError = String(e.message || e);
@@ -410,11 +602,6 @@ export default {
       s.mode = m;
       return v;
     }
-    function rotationsThisHour(s) {
-      const cutoff = Date.now() - 3600 * 1000;
-      return s.rotations.filter((r) => new Date(r.at).getTime() >= cutoff).length;
-    }
-
     // ---- liveness ----------------------------------------------------------
     // Detached helpers can die silently (machine restart/sleep, session cleanup
     // killing the process tree). Check the actual listening port, not the pid.
@@ -454,8 +641,10 @@ export default {
       lines.push("- 9router: " + s.nineRouter.baseUrl + " (outbound proxy: " + JSON.stringify(s.appliedProxy || null) + ")");
       if (s.warp.ip) lines.push("- WARP exit: `" + s.warp.ip + "` (rotated " + (s.warp.rotatedAt || "-") + ")");
       if (s.tor.ip) lines.push("- Tor exit: `" + s.tor.ip + "` (rotated " + (s.tor.rotatedAt || "-") + ")");
-      lines.push("- rotations last hour: " + rotationsThisHour(s) + " / " + HOURLY_ROTATION_CAP);
-      lines.push("- burned IPs logged: " + s.burnedIps.length);
+      const pace = rotationPacing(s.rotations, Date.now());
+      lines.push("- rotations last hour: " + pace.countLastHour + " / " + HOURLY_ROTATION_CAP);
+      lines.push("- pacing: " + (pace.allowed ? "ready" : "wait " + formatWait(pace.waitMs) + " (" + pace.reason + ")"));
+      lines.push("- burned IPs active: " + s.burnedIps.length + " / " + BURNED_IP_CAP + " (TTL 24h)");
       if (s.lastError) lines.push("- last error: " + s.lastError);
       // live check
       try {
@@ -501,7 +690,8 @@ export default {
             } else if (cmd === "rotate") {
               const v = await rotate(s, s.mode, "manual");
               await saveState(s);
-              out = "Rotated " + s.mode + " → exit `" + v.ip + "` (" + (s.mode === "warp" ? "warp=" + v.warp : "isTor=" + v.isTor) + ").";
+              out = "Rotated " + s.mode + " → exit `" + v.ip + "` (" + (s.mode === "warp" ? "warp=" + v.warp : "isTor=" + v.isTor)
+                + (v.attempts > 1 ? ", " + v.attempts + " attempts" : "") + ").";
             } else if (cmd === "setup") {
               const mode = sub === "tor" ? "tor" : "warp";
               const r = await applyMode(s, mode, "setup");
@@ -582,11 +772,19 @@ export default {
         await hookDebug("decision: retry=true delay=3000 (direct mode, no rotation)");
         return;
       }
-      if (rotationsThisHour(s) >= HOURLY_ROTATION_CAP) {
-        event.decision = { retry: true, delay: 15000 };
-        s.lastError = "rotation cap reached (" + HOURLY_ROTATION_CAP + "/hour); retrying without rotation";
-        await saveState(s);
-        await hookDebug("decision: retry=true delay=15000 (hourly cap reached)");
+      const pace = rotationPacing(s.rotations, now);
+      if (!pace.allowed) {
+        s.lastError = "rotation paced: " + pace.reason + "; next rotation in " + formatWait(pace.waitMs);
+        if (pace.waitMs <= MAX_PACED_RETRY_MS) {
+          lastRotateAt.set(event.sessionID, now + pace.waitMs); // spend this request's retry waiting out the pace window
+          await saveState(s);
+          event.decision = { retry: true, delay: pace.waitMs };
+          await hookDebug("decision: paced (" + pace.reason + ") → retry=true delay=" + pace.waitMs);
+        } else {
+          await saveState(s);
+          event.decision = { retry: false };
+          await hookDebug("decision: paced (" + pace.reason + ", wait " + pace.waitMs + "ms) → retry=false");
+        }
         return;
       }
       if (lastRotateAt.size > 500) lastRotateAt.clear(); // bound memory in long-lived servers

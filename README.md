@@ -48,7 +48,7 @@ Plugin state and helpers are shared across all projects at `~/.config/opencode/t
 
 | Command | What it does |
 | --- | --- |
-| `/tunnelr status` | Current mode, exit IP, rotation count for the last hour, whether the helper port is actually listening |
+| `/tunnelr status` | Current mode, exit IP, rotations in the last hour, pacing state, active burned IPs, whether the helper port is actually listening |
 | `/tunnelr data` | Doctor check: helpers installed and SHA-256 OK, state file path, live 9router settings |
 | `/tunnelr setup warp` | Download and verify the WARP helpers, then enable WARP |
 | `/tunnelr setup tor` | Download and verify the Tor helper, then enable Tor |
@@ -63,18 +63,19 @@ Plugin state and helpers are shared across all projects at `~/.config/opencode/t
 The plugin registers a `retry` hook on OpenCode sessions:
 
 - A provider error that looks like a rate limit (HTTP 429, or a message matching quota, usage limit, rate limit, limit exceeded) rotates the exit identity and retries once after 4 seconds.
-- Auto-rotate only rotates when fewer than 30 rotations happened in the last hour. Manual `/tunnelr rotate` is not checked against this cap.
+- Every rotation must verify a fresh exit. A candidate is rejected when it is the same IPv4 address, or in the same IPv6 /64, as the exit it replaces, or when it is still in the active burned list. The plugin tries up to 4 candidates. If none is fresh, the rotation fails, the last candidate helper is stopped, the old exit stays in the state file, and the request still gets one retry after 3 seconds (fail-open).
+- Before rotating, the previous exit is added to `burnedIps` in `state.json` (IPv4 exact, IPv6 grouped by /64). Entries expire after 24 hours and the list keeps at most 200 entries, newest first.
+- Auto-rotate is paced instead of running at a fixed rate. The minimum gap since the last rotation depends on the number of rotations in the trailing hour: 30 seconds at 3 or more, 1 minute at 6 or more, 2 minutes at 12 or more, 5 minutes at 20 or more, 10 minutes at 30 or more, with a hard ceiling of 30 rotations per hour. Manual `/tunnelr rotate` is not checked against pacing or the cap.
+- When rotation is paced, the hook does not rotate. If the remaining wait is 5 minutes or less it retries once after that wait; if it is longer, it stops retrying. `lastError` records the reason and the wait.
 - If the same session already rotated in the last 30 seconds, the hook stops retrying. One rotated retry per request.
 - For proxy-like errors (502, 503, 504, ECONNREFUSED, ETIMEDOUT, socket hang up, fetch failed) the hook restarts a dead helper without rotating, then retries after 3 seconds.
 - Other errors are left to OpenCode's default policy.
 - Auto-rotate never downloads helpers. If a helper is missing or unverified, the hook still allows one retry without a rotation.
 
-Rotated IPs are recorded in `state.json` under `burnedIps` with the reason and timestamp. The list is a log, not an exclusion list: Cloudflare or Tor can hand out a previously seen address, and the plugin does not block it.
-
 ## Honest limits
 
 - The "unlimited" part only helps for free pools that are tied to the egress IP. Quotas tied to an account or API key do not change when the IP changes.
-- Rotating can hand out the same IP again, and a rotation still counts.
+- Rotation can still fail to find a fresh exit. After 4 rejected candidates the rotation fails, the old exit stays active, and the attempt still counts. Burned entries expire after 24 hours, so an address can be accepted again later.
 - The helper binaries are not bundled in this repository. They are downloaded from pinned URLs on `/tunnelr setup` or `/tunnelr on`, after you approve the download, and verified against SHA-256 hashes before use.
 
 ## Where things live
