@@ -94,7 +94,7 @@ function mockSpawnSync(exe, args = [], opts = {}) {
   return { status: 0, stdout: "", stderr: "" };
 }
 function mockSpawn(exe, args = [], opts = {}) {
-  const child = { pid: 90000 + ctl.spawns.length, unref() {} };
+  const child = { pid: 90000 + ctl.spawns.length, on() {}, unref() {} };
   ctl.spawns.push({ exe: String(exe), args: [...args], pid: child.pid });
   return child;
 }
@@ -579,6 +579,125 @@ test("status reports pacing and active burned IPs, and loadState prunes expired 
     assert.match(out, /rotations last hour: 1 \/ 30/);
     assert.match(out, /pacing: ready/);
     assert.match(out, /burned IPs active: 1 \/ 200 \(TTL 24h\)/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("corrupt or partial state is tolerated by status and the retry hook", async () => {
+  const env = await makeEnv({
+    mode: "garbage",
+    nineRouter: null,
+    warp: null,
+    tor: { port: "not-a-port" },
+    rotations: "bad",
+    burnedIps: "bad",
+  });
+  try {
+    const out = await env.cmd("status");
+    assert.match(out, /mode: `direct`/);
+    assert.doesNotMatch(out, /failed/);
+    assert.match(out, /9router: http:\/\/127\.0\.0\.1:20128/);
+    assert.match(out, /rotations last hour: 0 \/ 30/);
+    assert.match(out, /burned IPs active: 0 \/ 200/);
+    const event = { sessionID: "ses_corrupt", attempt: 1, error: { status: 429, message: "rate limit" } };
+    await env.hook(event);
+    assert.deepEqual(event.decision, { retry: true, delay: 3000 });
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("retry hook: a failed rotation still spends the 30s retry slot (no rotation storm)", async () => {
+  const port = await listen();
+  const env = await makeEnv(warpState({ ip: "104.28.1.10", port }));
+  try {
+    ctl.warpQueue = ["104.28.1.10", "104.28.1.10", "104.28.1.10", "104.28.1.10"];
+    const first = { sessionID: "ses_spin", attempt: 1, error: { status: 429, message: "rate limit" } };
+    await env.hook(first);
+    assert.deepEqual(first.decision, { retry: true, delay: 3000 });
+    assert.equal(ctl.spawns.length, 4);
+
+    const second = { sessionID: "ses_spin", attempt: 2, error: { status: 429, message: "rate limit" } };
+    await env.hook(second);
+    assert.deepEqual(second.decision, { retry: false });
+    assert.equal(ctl.spawns.length, 4, "no second rotation burst inside the 30s window");
+    assert.equal(ctl.wgcfRegisters, 4);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("retry hook: a failing auto-heal is attempted at most once per 30s per session", async () => {
+  const port = await listen();
+  const env = await makeEnv(warpState({ ip: "104.28.1.10", port }));
+  await closeListeners();
+  try {
+    await fsp.writeFile(path.join(env.root, "tools", "bin", "wgcf.exe"), "corrupted");
+    const e1 = { sessionID: "ses_heal", attempt: 1, error: { status: 503, message: "proxy upstream failed" } };
+    await env.hook(e1);
+    assert.deepEqual(e1.decision, { retry: true, delay: 3000 });
+    const e2 = { sessionID: "ses_heal", attempt: 2, error: { status: 503, message: "proxy upstream failed" } };
+    await env.hook(e2);
+    assert.deepEqual(e2.decision, { retry: true, delay: 3000 });
+    assert.equal(ctl.spawns.length, 0);
+    const logText = await fsp.readFile(path.join(env.netDir, "hook-debug.log"), "utf8");
+    assert.equal((logText.match(/auto-heal failed:/g) || []).length, 1);
+    assert.match(logText, /auto-heal skipped: heal attempted less than 30s ago/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("concurrent paced hooks keep state.json valid and leave no temp files", async () => {
+  const port = await listen();
+  const now = Date.now();
+  const rotations = [0, 1, 2].map((i) => ({ at: iso(now - 10_000 - (2 - i) * 100), to: "104.28.1." + (i + 1), reason: "limit" }));
+  const env = await makeEnv(warpState({ ip: "104.28.1.10", port, rotations }));
+  try {
+    const events = Array.from({ length: 6 }, (_, i) => ({
+      sessionID: "ses_par_" + i,
+      attempt: 1,
+      error: { status: 429, message: "rate limit" },
+    }));
+    await Promise.all(events.map((e) => env.hook(e)));
+    for (const e of events) assert.equal(e.decision.retry, true);
+    const s = await env.readState();
+    assert.equal(s.rotations.length, 3);
+    assert.match(s.lastError, /rotation paced: cooldown after 3 rotations\/hour/);
+    const leftovers = (await fsp.readdir(env.netDir)).filter((f) => f.endsWith(".tmp"));
+    assert.deepEqual(leftovers, []);
+    assert.equal(ctl.spawns.length, 0);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test("concurrent unpaced hooks serialize rotation and pacing", async () => {
+  const port = await listen();
+  const now = Date.now();
+  const rotations = [0, 1].map((i) => ({ at: iso(now - 10_000 - (1 - i) * 100), to: "104.28.1." + (i + 1), reason: "limit" }));
+  const env = await makeEnv(warpState({ ip: "104.28.1.10", port, rotations }));
+  try {
+    ctl.warpQueue = ["104.28.1.20"];
+    const events = Array.from({ length: 4 }, (_, i) => ({
+      sessionID: "ses_lock_" + i,
+      attempt: 1,
+      error: { status: 429, message: "rate limit" },
+    }));
+    await Promise.all(events.map((e) => env.hook(e)));
+    // Below 3 rotations/hour the first hook rotates; the rest re-check state under
+    // the lock, see 3 rotations and are paced instead of rotating in parallel.
+    assert.equal(ctl.spawns.length, 1);
+    assert.equal(ctl.wgcfRegisters, 1);
+    const s = await env.readState();
+    assert.equal(s.rotations.length, 3);
+    assert.equal(s.warp.ip, "104.28.1.20");
+    assert.equal(events.filter((e) => e.decision.delay === 4000).length, 1);
+    const paced = events.filter((e) => e.decision.delay > 4000);
+    assert.equal(paced.length, 3);
+    for (const e of paced) assert.equal(e.decision.retry, true);
+    assert.match(s.lastError, /rotation paced: cooldown after 3 rotations\/hour/);
   } finally {
     await env.cleanup();
   }

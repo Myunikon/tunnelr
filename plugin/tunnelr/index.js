@@ -15,8 +15,8 @@
 // on explicit user action (/tunnelr setup|on) — auto-rotate never downloads them.
 
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { openSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { openSync, closeSync } from "node:fs";
 import { readFile, writeFile, mkdir, rm, stat, rename } from "node:fs/promises";
 import path from "node:path";
 import net from "node:net";
@@ -217,23 +217,71 @@ export default {
 
     const log = (...a) => console.error("[tunnelr]", ...a);
 
+    let saveSeq = 0;
+    let saveQueue = Promise.resolve();
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
     async function loadState() {
-      try {
-        const raw = await readFile(statePath, "utf8");
-        const s = { ...defaultState(), ...JSON.parse(raw) };
-        s.burnedIps = pruneBurnedIps(s.burnedIps);
-        if (!Array.isArray(s.rotations)) s.rotations = [];
-        return s;
-      } catch {
-        return defaultState();
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await saveQueue; // wait for this instance's pending writes so we never read mid-swap
+          const raw = await readFile(statePath, "utf8");
+          const saved = JSON.parse(raw);
+          const base = defaultState();
+          const s = { ...base, ...(saved && typeof saved === "object" ? saved : {}) };
+          // Merge nested objects over the defaults so a partial or corrupt state
+          // file cannot crash status or the retry hook (e.g. "warp": null).
+          s.mode = ["direct", "warp", "tor"].includes(s.mode) ? s.mode : "direct";
+          s.nineRouter = { ...base.nineRouter, ...(s.nineRouter && typeof s.nineRouter === "object" ? s.nineRouter : {}) };
+          s.warp = { ...base.warp, ...(s.warp && typeof s.warp === "object" ? s.warp : {}) };
+          s.tor = { ...base.tor, ...(s.tor && typeof s.tor === "object" ? s.tor : {}) };
+          if (!Number.isInteger(s.tor.port) || s.tor.port < 1 || s.tor.port > 65535) s.tor.port = null;
+          s.burnedIps = pruneBurnedIps(s.burnedIps);
+          if (!Array.isArray(s.rotations)) s.rotations = [];
+          return s;
+        } catch (e) {
+          if (e && e.code === "ENOENT") return defaultState();
+          // A read can collide with another process's save or an in-place fallback
+          // write; retry briefly before treating the state as missing/corrupt.
+          if (attempt < 3) { await sleep(20); continue; }
+          return defaultState();
+        }
       }
     }
-    async function saveState(s) {
+    function saveState(s) {
       s.burnedIps = pruneBurnedIps(s.burnedIps);
       if (Array.isArray(s.rotations) && s.rotations.length > 500) s.rotations = s.rotations.slice(-500);
-      const tmp = statePath + ".tmp";
-      await writeFile(tmp, JSON.stringify(s, null, 2), "utf8");
-      await rename(tmp, statePath); // atomic swap: readers never see a half-written state
+      const payload = JSON.stringify(s, null, 2);
+      const tmp = statePath + "." + process.pid + "." + (++saveSeq) + "." + randomUUID() + ".tmp";
+      // One write/rename at a time with a unique temp name, so concurrent hooks
+      // or commands never interleave into state.json or rename each other's temp file.
+      const write = saveQueue.then(async () => {
+        try {
+          await writeFile(tmp, payload, "utf8");
+          // Windows refuses to replace state.json while another handle is reading
+          // it (EPERM/EACCES/EBUSY), e.g. another OpenCode process. Retry briefly,
+          // then fall back to an in-place write so the save is not lost.
+          for (let attempt = 1; ; attempt++) {
+            try {
+              await rename(tmp, statePath); // atomic swap: readers never see a half-written state
+              return;
+            } catch (e) {
+              const transient = !!e && ["EPERM", "EACCES", "EBUSY"].includes(e.code);
+              if (!transient) throw e;
+              if (attempt >= 10) {
+                await writeFile(statePath, payload, "utf8");
+                await rm(tmp, { force: true }).catch(() => {});
+                return;
+              }
+              await sleep(15 * attempt);
+            }
+          }
+        } catch (e) {
+          await rm(tmp, { force: true }).catch(() => {});
+          throw e;
+        }
+      });
+      saveQueue = write.catch(() => {});
+      return write;
     }
 
     async function helpers() {
@@ -412,7 +460,13 @@ export default {
       await killPortOwner(25345);
       stopTracked(s, "warp");
       const logFd = openSync(path.join(netDir, "wireproxy.log"), "a");
-      const child = spawn(wpExe, ["-c", confPath], { detached: true, stdio: ["ignore", logFd, logFd], windowsHide: true });
+      let child;
+      try {
+        child = spawn(wpExe, ["-c", confPath], { detached: true, stdio: ["ignore", logFd, logFd], windowsHide: true });
+      } finally {
+        closeSync(logFd); // the child keeps its own inherited handle
+      }
+      child.on("error", (e) => log("wireproxy spawn error:", e.message || e));
       child.unref();
       s.warp.pid = child.pid;
       // wait for the proxy to come up and the WARP tunnel to establish
@@ -504,6 +558,7 @@ export default {
       await writeFile(torrcPath, ["SocksPort 9050", "DataDirectory " + dataDir, "Log notice file " + logPath, ""].join("\n"), "utf8");
       await mkdir(path.join(netDir, "tor-data"), { recursive: true });
       const child = spawn(exe, ["-f", torrcPath], { detached: true, stdio: "ignore", windowsHide: true });
+      child.on("error", (e) => log("tor spawn error:", e.message || e));
       child.unref();
       s.tor.pid = child.pid;
       // Expert-bundle tor listens on 9050 (9150 kept as fallback); skip the HTTP
@@ -729,7 +784,16 @@ export default {
     // so we dedupe by "just rotated for this session" (30s window) instead of by
     // attempt number. Auto-rotate never downloads helpers (allowDownload=false);
     // a missing helper fails open (retry with default-ish delay).
-    const lastRotateAt = new Map(); // sessionID → ms timestamp
+    const lastRotateAt = new Map(); // sessionID → ms timestamp (limit rotation, or paced retry slot)
+    const lastHealAt = new Map(); // sessionID → ms timestamp (last self-heal attempt)
+    // Serialize hook and startup-heal work: concurrent sessions must not rotate
+    // in parallel, bypass pacing, or overwrite each other's state update.
+    let hookQueue = Promise.resolve();
+    const withHookLock = (fn) => {
+      const run = hookQueue.then(fn, fn);
+      hookQueue = run.catch(() => {});
+      return run;
+    };
     const hookDebug = async (line) => {
       try { await writeFile(path.join(netDir, "hook-debug.log"), new Date().toISOString() + " " + line + "\n", { flag: "a" }); } catch {}
     };
@@ -741,14 +805,28 @@ export default {
       const limitish = status === 429 || LIMIT_RE.test(msg);
       const proxyish = [502, 503, 504].includes(status) || /ECONNREFUSED|ECONNRESET|ETIMEDOUT|socket hang up|fetch failed|proxy/i.test(msg);
       if (!limitish && !proxyish) return; // other errors keep OpenCode's default policy
+      await withHookLock(async () => {
       // Self-heal first: a dead helper (killed by restart/sleep/session cleanup)
-      // makes 9router fail upstream. Restart it without downloading.
+      // makes 9router fail upstream. Restart it without downloading. At most one
+      // heal attempt per session per 30s, so a failing heal cannot spin helpers
+      // on every retry.
+      const now = Date.now();
+      const recentlyRotated = now - (lastRotateAt.get(event.sessionID) || 0) < 30000;
       try {
         const s0 = await loadState();
         if (s0.mode !== "direct" && !(await helperAlive(s0))) {
-          const v = await rotate(s0, s0.mode, "auto-heal", false); // no auto-download
-          await saveState(s0);
-          await hookDebug("auto-heal: " + s0.mode + " restarted → exit " + v.ip);
+          if (now - (lastHealAt.get(event.sessionID) || 0) < 30000) {
+            await hookDebug("auto-heal skipped: heal attempted less than 30s ago");
+          } else {
+            lastHealAt.set(event.sessionID, now);
+            try {
+              const v = await rotate(s0, s0.mode, "auto-heal", false); // no auto-download
+              await saveState(s0);
+              await hookDebug("auto-heal: " + s0.mode + " restarted → exit " + v.ip);
+            } catch (e) {
+              await hookDebug("auto-heal failed: " + (e.message || e));
+            }
+          }
         }
       } catch (e) {
         await hookDebug("auto-heal failed: " + (e.message || e));
@@ -758,9 +836,7 @@ export default {
         await hookDebug("decision: retry=true delay=3000 (proxy/upstream error)");
         return;
       }
-      const now = Date.now();
-      const last = lastRotateAt.get(event.sessionID) || 0;
-      if (now - last < 30000) {
+      if (recentlyRotated) {
         // this session's rotated retry was just spent → stop retrying (max 1 per request)
         event.decision = { retry: false };
         await hookDebug("decision: retry=false (rotated retry already spent this cycle)");
@@ -788,6 +864,7 @@ export default {
         return;
       }
       if (lastRotateAt.size > 500) lastRotateAt.clear(); // bound memory in long-lived servers
+      if (lastHealAt.size > 500) lastHealAt.clear();
       try {
         const v = await rotate(s, s.mode, "limit", false); // no auto-download
         await saveState(s);
@@ -796,28 +873,32 @@ export default {
         await hookDebug("decision: rotated → " + v.ip + ", retry=true delay=4000");
         log("rotated on limit →", v.ip);
       } catch (e) {
+        lastRotateAt.set(event.sessionID, now); // count the failed attempt as this cycle's one retry
         s.lastError = "auto-rotate on limit failed: " + (e.message || e);
         try { await saveState(s); } catch {}
         event.decision = { retry: true, delay: 3000 }; // fail-open: still retry once
         await hookDebug("decision: retry=true delay=3000 (rotate failed: " + (e.message || e) + ")");
       }
+      });
     });
 
     log("loaded in", root, "mode:", (await loadState()).mode);
     // Self-heal on startup: if the saved mode's helper isn't listening anymore
     // (machine restarted/slept since last session), restart it quietly.
     (async () => {
-      try {
-        const s = await loadState();
-        if (s.mode !== "direct" && !(await helperAlive(s))) {
-          const v = await rotate(s, s.mode, "autoload-heal", false); // no auto-download
-          await saveState(s);
-          log("auto-heal on load:", s.mode, "→ exit", v.ip);
+      await withHookLock(async () => {
+        try {
+          const s = await loadState();
+          if (s.mode !== "direct" && !(await helperAlive(s))) {
+            const v = await rotate(s, s.mode, "autoload-heal", false); // no auto-download
+            await saveState(s);
+            log("auto-heal on load:", s.mode, "→ exit", v.ip);
+          }
+        } catch (e) {
+          log("auto-heal on load failed:", e.message || e);
         }
-      } catch (e) {
-        log("auto-heal on load failed:", e.message || e);
-      }
+      });
     })();
-    return () => { lastRotateAt.clear(); };
+    return () => { lastRotateAt.clear(); lastHealAt.clear(); };
   },
 };

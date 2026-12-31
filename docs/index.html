@@ -145,7 +145,7 @@
             <li><strong>WARP is the default online mode.</strong> Cloudflare WARP runs in userspace via wgcf and wireproxy. Rotating registers a fresh wgcf identity.</li>
             <li><strong>Tor is the fallback.</strong> The Tor Expert Bundle runs headless on SOCKS5 port 9050. Rotating restarts Tor to get a new circuit.</li>
             <li><strong>Fail-closed.</strong> A mode is only reported active after the exit IP is verified through the tunnel: <code>warp=on</code> from <code>1.1.1.1/cdn-cgi/trace</code>, or <code>IsTor:true</code> from the Tor check API.</li>
-            <li><strong>Dead helpers self-heal.</strong> On plugin load and on hooked errors, if the helper's port is not listening, it is restarted. Nothing is downloaded to do it.</li>
+            <li><strong>Dead helpers self-heal.</strong> On plugin load and on hooked errors, if the helper's port is not listening, it is restarted. Nothing is downloaded to do it. On hooked errors a session tries a heal at most once every 30 seconds.</li>
           </ul>
         </div>
       </div>
@@ -165,8 +165,8 @@
               <li><strong>Direct mode?</strong> Retry once after 3 s. No exit to rotate.</li>
               <li><strong>Pacing allows it:</strong> rotate the exit identity, verify the new exit differs, then retry once after 4 s. The old IPv4 address or IPv6 /64 and anything still in the burned list are rejected; up to 4 candidates are tried.</li>
               <li><strong>Paced:</strong> no rotation. The minimum gap grows with rotations in the last hour: 30 s at 3, 1 min at 6, 2 min at 12, 5 min at 20, 10 min at 30, with a hard cap of 30 per hour. If the remaining wait is 5 minutes or less, retry once after that wait; if longer, stop retrying.</li>
-              <li><strong>Same session rotated in the last 30 s:</strong> stop retrying. One rotated retry per request.</li>
-              <li><strong>Rotation itself fails</strong> (for example, 4 rejected exits): the last helper is stopped, the old exit stays in state, and the request still gets one retry after 3 s.</li>
+              <li><strong>Same session tried a rotation in the last 30 s</strong> (succeeded or failed): stop retrying. One rotated retry per request.</li>
+              <li><strong>Rotation itself fails</strong> (for example, 4 rejected exits): the last helper is stopped, the old exit stays in state, and the request still gets one retry after 3 s. The failed attempt counts as this session's retry for the next 30 s.</li>
             </ol>
           </section>
           <section class="lane" aria-labelledby="lane-proxy-h">

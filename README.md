@@ -67,8 +67,8 @@ The plugin registers a `retry` hook on OpenCode sessions:
 - Before rotating, the previous exit is added to `burnedIps` in `state.json` (IPv4 exact, IPv6 grouped by /64). Entries expire after 24 hours and the list keeps at most 200 entries, newest first.
 - Auto-rotate is paced instead of running at a fixed rate. The minimum gap since the last rotation depends on the number of rotations in the trailing hour: 30 seconds at 3 or more, 1 minute at 6 or more, 2 minutes at 12 or more, 5 minutes at 20 or more, 10 minutes at 30 or more, with a hard ceiling of 30 rotations per hour. Manual `/tunnelr rotate` is not checked against pacing or the cap.
 - When rotation is paced, the hook does not rotate. If the remaining wait is 5 minutes or less it retries once after that wait; if it is longer, it stops retrying. `lastError` records the reason and the wait.
-- If the same session already rotated in the last 30 seconds, the hook stops retrying. One rotated retry per request.
-- For proxy-like errors (502, 503, 504, ECONNREFUSED, ETIMEDOUT, socket hang up, fetch failed) the hook restarts a dead helper without rotating, then retries after 3 seconds.
+- If the same session already tried a rotation (succeeded or failed) in the last 30 seconds, the hook stops retrying. One rotated retry per request.
+- Hook work is serialized, so concurrent sessions cannot rotate in parallel or bypass pacing. For proxy-like errors (502, 503, 504, ECONNREFUSED, ETIMEDOUT, socket hang up, fetch failed) the hook restarts a dead helper without rotating, then retries after 3 seconds; a failing self-heal is retried at most once per session per 30 seconds.
 - Other errors are left to OpenCode's default policy.
 - Auto-rotate never downloads helpers. If a helper is missing or unverified, the hook still allows one retry without a rotation.
 
