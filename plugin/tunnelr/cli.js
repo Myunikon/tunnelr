@@ -29,6 +29,7 @@ Usage:
   tunnelr on [warp|tor]        Turn on a mode and verify the exit IP
   tunnelr rotate               Rotate the exit identity now (new WARP identity or new Tor circuit)
   tunnelr off                  Stop helpers and disable the 9router outbound proxy
+  tunnelr reset [burned]       Clear the burned IP list so rejected exits can be used again
   tunnelr help                 Show this help
   tunnelr version              Show the version
 

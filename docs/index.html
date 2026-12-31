@@ -212,10 +212,11 @@
             <h3 id="cmd-control-h">Control</h3>
             <dl class="cmd-list">
               <div class="cmd-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg><code>/tunnelr rotate</code></dt><dd>Rotate now: a fresh wgcf identity, or a new Tor circuit. Manual rotation is not checked against pacing or the hourly cap.</dd></div>
+              <div class="cmd-row"><dt><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-rotate"/></svg><code>/tunnelr reset [burned]</code></dt><dd>Clear the burned IP list so previously rejected exits can be used again. Rotation history and pacing are unchanged.</dd></div>
             </dl>
           </section>
         </div>
-        <p class="cmd-note"><code>/network</code> is an alias for <code>/tunnelr</code>. The same commands work outside OpenCode as <code>tunnelr status | data | setup [warp|tor] | on [warp|tor] | rotate | off</code> (see <a href="#install">Install</a>).</p>
+        <p class="cmd-note"><code>/network</code> is an alias for <code>/tunnelr</code>. The same commands work outside OpenCode as <code>tunnelr status | data | setup [warp|tor] | on [warp|tor] | rotate | off | reset [burned]</code> (see <a href="#install">Install</a>).</p>
       </div>
     </section>
 
@@ -328,7 +329,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\tunnelr"</code></
       <div class="wrap">
         <p class="section-kicker">09 · Version</p>
         <h2 id="version-h">Version</h2>
-        <p class="section-intro">Tunnelr is version <code>1.1.0</code>. The source lives in <a href="https://github.com/Myunikon/tunnelr/tree/main/plugin/tunnelr">plugin/tunnelr/</a>: <code>core.js</code> is the shared engine, <code>index.js</code> is the OpenCode plugin surface, and <code>cli.js</code> is the standalone <code>tunnelr</code> CLI. The mocked test harnesses are <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/test.mjs">plugin/tunnelr/test.mjs</a> and <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/test-cli.mjs">plugin/tunnelr/test-cli.mjs</a>. Helpers are pinned by URL and SHA-256 in <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">the manifest</a>.</p>
+        <p class="section-intro">Tunnelr is version <code>1.2.0</code>. The source lives in <a href="https://github.com/Myunikon/tunnelr/tree/main/plugin/tunnelr">plugin/tunnelr/</a>: <code>core.js</code> is the shared engine, <code>index.js</code> is the OpenCode plugin surface, and <code>cli.js</code> is the standalone <code>tunnelr</code> CLI. The mocked test harnesses are <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/test.mjs">plugin/tunnelr/test.mjs</a> and <a href="https://github.com/Myunikon/tunnelr/blob/main/plugin/tunnelr/test-cli.mjs">plugin/tunnelr/test-cli.mjs</a>. Helpers are pinned by URL and SHA-256 in <a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">the manifest</a>.</p>
         <p class="section-intro">There is no changelog file yet. See <a href="https://github.com/Myunikon/tunnelr/commits/main/">commit history on GitHub</a> for changes.</p>
       </div>
     </section>
@@ -359,7 +360,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.config\opencode\tunnelr"</code></
         <li><a href="https://github.com/Myunikon/tunnelr/blob/main/.opencode/tools/manifest.json">Helper manifest</a></li>
         <li><a href="https://github.com/Myunikon/tunnelr/blob/main/LICENSE">MIT license</a></li>
       </ul>
-      <p class="footer-note">Tunnelr 1.1.0. Not affiliated with Cloudflare or the Tor Project. Fonts: Archivo and IBM Plex Mono, <a href="fonts/OFL-Archivo.txt">SIL OFL 1.1</a>.</p>
+      <p class="footer-note">Tunnelr 1.2.0. Not affiliated with Cloudflare or the Tor Project. Fonts: Archivo and IBM Plex Mono, <a href="fonts/OFL-Archivo.txt">SIL OFL 1.1</a>.</p>
     </div>
   </footer>
 </body>

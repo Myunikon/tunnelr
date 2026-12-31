@@ -1,6 +1,6 @@
 {
   "name": "tunnelr",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Global egress layer for OpenCode: routes 9router traffic through Cloudflare WARP or Tor and rotates the exit identity on rate limits. Ships the OpenCode plugin and a standalone CLI.",
   "type": "module",
   "bin": {

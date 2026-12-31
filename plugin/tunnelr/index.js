@@ -79,7 +79,7 @@ export default {
     };
 
     await ctx.command.transform((editor) => {
-      const desc = "Tunnelr — global egress layer for OpenCode (status/data/rotate/setup/on/off)";
+      const desc = "Tunnelr — global egress layer for OpenCode (status/data/rotate/setup/on/off/reset)";
       editor.add({ name: "tunnelr", description: desc, execute: tunnelrHandler });
       editor.add({ name: "network", description: "Alias of /tunnelr (Tunnelr egress layer)", execute: tunnelrHandler });
     });

@@ -158,6 +158,7 @@ test("help and version work without touching a data root", async () => {
   assert.equal(await runCli(["--help", "--root", root], { stdout: cap.stdout, stderr: cap.stderr, env: {} }), 0);
   assert.equal(cap.out, USAGE);
   assert.match(cap.out, /tunnelr setup \[warp\|tor\]/);
+  assert.match(cap.out, /tunnelr reset \[burned\]/);
   assert.match(cap.out, /TUNNELR_ROOT/);
   assert.equal(fs.existsSync(root), false, "help must not create the data root");
 
@@ -280,6 +281,53 @@ test("off disables the 9router outbound proxy and saves the state", async () => 
   }
 });
 
+test("reset burned clears the burned list without contacting 9router", async () => {
+  const port = await closedPort();
+  const now = Date.now();
+  const env = await makeRoot({
+    state: baseState({
+      mode: "warp",
+      warp: { pid: null, ip: "104.28.1.10", rotatedAt: new Date(now).toISOString() },
+      rotations: [{ at: new Date(now - 1000).toISOString(), to: "104.28.1.10", reason: "manual" }],
+      burnedIps: [
+        { ip: "104.28.217.187", at: new Date(now - 2000).toISOString(), reason: "limit" },
+        { ip: "104.28.217.188", at: new Date(now - 1000).toISOString(), reason: "limit" },
+      ],
+      nineRouter: { baseUrl: "http://127.0.0.1:" + port, password: "" },
+      appliedProxy: { enabled: true, url: "http://127.0.0.1:25344" },
+    }),
+  });
+  fetchPatches = []; // any fetch would throw "unexpected fetch"
+  try {
+    const cap = capture();
+    const code = await runCli(["reset", "--root", env.root], { stdout: cap.stdout, stderr: cap.stderr, env: {} });
+    assert.equal(code, 0, cap.err);
+    assert.equal(cap.err, "");
+    assert.equal(cap.out, "Burned IP list cleared (2 entries removed). Rotation history and pacing are unchanged.\n");
+    assert.doesNotMatch(cap.out, /\*\*|`/);
+    const s = await env.readState();
+    assert.deepEqual(s.burnedIps, []);
+    assert.equal(s.rotations.length, 1);
+    assert.equal(s.mode, "warp");
+    assert.equal(s.warp.ip, "104.28.1.10");
+    assert.equal(ctl.spawns.length, 0);
+    assert.equal(ctl.kills.length, 0);
+
+    const cap2 = capture();
+    const code2 = await runCli(["reset", "burned", "--root", env.root], { stdout: cap2.stdout, stderr: cap2.stderr, env: {} });
+    assert.equal(code2, 0, cap2.err);
+    assert.equal(cap2.out, "Burned IP list is already empty.\n");
+
+    const cap3 = capture();
+    const code3 = await runCli(["reset", "rotations", "--root", env.root], { stdout: cap3.stdout, stderr: cap3.stderr, env: {} });
+    assert.equal(code3, 1);
+    assert.equal(cap3.out, "");
+    assert.match(cap3.err, /tunnelr reset failed: unknown reset target rotations \(use: burned\)/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test("unknown commands and bad options exit non-zero with a message", async () => {
   const env = await makeRoot({ state: baseState() });
   try {
@@ -288,7 +336,7 @@ test("unknown commands and bad options exit non-zero with a message", async () =
     assert.equal(code, 1);
     assert.equal(cap.out, "");
     assert.match(cap.err, /Unknown tunnelr subcommand bogus/);
-    assert.match(cap.err, /status \| data \| rotate \| setup warp\|tor \| on \[warp\|tor\] \| off/);
+    assert.match(cap.err, /status \| data \| rotate \| setup warp\|tor \| on \[warp\|tor\] \| off \| reset \[burned\]/);
 
     const cap2 = capture();
     const code2 = await runCli(["setup", "socks9", "--root", env.root], { stdout: cap2.stdout, stderr: cap2.stderr, env: {} });
@@ -431,6 +479,7 @@ test("real process: `node cli.js status --root <dir>` works and exits 0; bad sub
     assert.equal(help.status, 0);
     assert.match(help.stdout, /Usage:/);
     assert.match(help.stdout, /tunnelr rotate/);
+    assert.match(help.stdout, /tunnelr reset \[burned\]/);
   } finally {
     await env.cleanup();
   }

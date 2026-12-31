@@ -13,6 +13,7 @@
 // identity (max 1 retry per request, adaptive pacing with a 30 rotations/hour
 // ceiling). Every rotation must verify a fresh exit IP; the previous exit is kept
 // in an active burned list (24h TTL, 200 entries) and rejected if handed back.
+// `reset [burned]` clears the burned list on demand (rotation history/pacing stay).
 // Helpers are NOT bundled; they are downloaded pinned + SHA-256 verified, and only
 // on explicit user action (/tunnelr setup|on, or `tunnelr setup|on`) — auto-rotate
 // never downloads them.
@@ -789,9 +790,17 @@ export async function createCore({ root, log = () => {}, env = process.env } = {
         await applyMode(s, "direct", "off");
         await saveState(s);
         out = "Network OFF → mode direct, 9router outbound proxy disabled.";
+      } else if (cmd === "reset") {
+        if (sub && sub !== "burned") throw new Error("unknown reset target " + sub + " (use: burned)");
+        const removed = Array.isArray(s.burnedIps) ? s.burnedIps.length : 0;
+        s.burnedIps = [];
+        await saveState(s);
+        out = removed
+          ? "Burned IP list cleared (" + removed + (removed === 1 ? " entry" : " entries") + " removed). Rotation history and pacing are unchanged."
+          : "Burned IP list is already empty.";
       } else {
         ok = false;
-        out = "Unknown " + label + " subcommand `" + cmd + "`. Use: status | data | rotate | setup warp|tor | on [warp|tor] | off";
+        out = "Unknown " + label + " subcommand `" + cmd + "`. Use: status | data | rotate | setup warp|tor | on [warp|tor] | off | reset [burned]";
       }
     } catch (e) {
       ok = false;

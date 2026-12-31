@@ -558,6 +558,52 @@ test("manual rotate ignores adaptive pacing", async () => {
   }
 });
 
+test("reset burned clears the list so previously rejected exits are accepted again", async () => {
+  const port = await listen();
+  const now = Date.now();
+  const env = await makeEnv(warpState({
+    ip: "104.28.1.10",
+    port,
+    rotations: [{ at: iso(now - 10_000), to: "104.28.1.10", reason: "manual" }],
+    burnedIps: [
+      { ip: "104.28.1.99", at: iso(now - 1000), reason: "limit" },
+      { ip: "2a09:bac5:1:2::1", at: iso(now - 2000), reason: "manual" },
+    ],
+  }));
+  try {
+    const out = await env.cmd("reset");
+    assert.match(out, /Burned IP list cleared \(2 entries removed\)\. Rotation history and pacing are unchanged\./);
+    let s = await env.readState();
+    assert.equal(s.burnedIps.length, 0);
+    assert.equal(s.rotations.length, 1);
+    assert.equal(s.warp.ip, "104.28.1.10");
+    assert.equal(ctl.spawns.length, 0, "reset must not start a helper");
+    assert.equal(ctl.kills.length, 0, "reset must not kill a helper");
+
+    // the exit that was burned before is accepted again as a fresh candidate
+    ctl.warpQueue = ["104.28.1.99"];
+    const rotated = await env.cmd("rotate");
+    assert.match(rotated, /Rotated warp/);
+    assert.match(rotated, /104\.28\.1\.99/);
+    s = await env.readState();
+    assert.equal(s.warp.ip, "104.28.1.99");
+    assert.equal(s.rotations.length, 2);
+    assert.equal(s.burnedIps.length, 1);
+    assert.equal(s.burnedIps[0].ip, "104.28.1.10");
+
+    const one = await env.cmd("reset burned");
+    assert.match(one, /Burned IP list cleared \(1 entry removed\)\./);
+    const empty = await env.cmd("reset");
+    assert.match(empty, /Burned IP list is already empty\./);
+
+    const bad = await env.cmd("reset rotations");
+    assert.match(bad, /reset failed/);
+    assert.match(bad, /unknown reset target rotations \(use: burned\)/);
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test("status reports pacing and active burned IPs, and loadState prunes expired entries", async () => {
   const now = Date.now();
   const env = await makeEnv({
@@ -675,6 +721,14 @@ test("concurrent paced hooks keep state.json valid and leave no temp files", asy
 
 test("concurrent unpaced hooks serialize rotation and pacing", async () => {
   const port = await listen();
+  // After the first rotation the plugin points at the fixed WARP port (25344)
+  // and the next hook checks liveness there. Stand in for wireproxy when it is
+  // not running, so this test does not depend on the machine's live state.
+  try {
+    await listen(25344);
+  } catch (e) {
+    if (e.code !== "EADDRINUSE") throw e;
+  }
   const now = Date.now();
   const rotations = [0, 1].map((i) => ({ at: iso(now - 10_000 - (1 - i) * 100), to: "104.28.1." + (i + 1), reason: "limit" }));
   const env = await makeEnv(warpState({ ip: "104.28.1.10", port, rotations }));
